@@ -24,7 +24,7 @@
   <div class="app">
     <header class="topbar">
       <div class="header">
-        <div class="brand">
+        <button type="button" class="brand" id="brand-home" aria-label="Открыть Рапортичку">
           <span class="brandmark">
             <svg viewBox="0 0 32 34" aria-hidden="true">
               <rect x="6" y="4" width="23" height="27" rx="5"/>
@@ -32,19 +32,18 @@
             </svg>
           </span>
           Рапортичка
-        </div>
+        </button>
         <div class="group-label">
           <strong id="header-group"></strong><span id="screen-name"> / Отметки</span>
         </div>
         <div class="header-right">
-          <span class="local">На этом устройстве</span>
           <button
             type="button"
             id="notebook-toggle"
             class="button notebook-toggle"
             aria-pressed="false"
-            aria-label="Блокнот мероприятий"
-            title="Блокнот мероприятий"
+            aria-label="Мероприятия"
+            title="Мероприятия"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6 4h11a2 2 0 0 1 2 2v13a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/>
@@ -64,13 +63,14 @@
       </div>
     </header>
 
-    <button id="back-top" class="back-top" type="button" aria-label="Наверх" title="Наверх" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6M12 8v12"/></svg>
-    </button>
-
-    <button id="add-event-fab" class="event-fab" type="button" aria-label="Добавить мероприятие" title="Добавить мероприятие" hidden>
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-    </button>
+    <div class="fab-stack" aria-label="Быстрые действия">
+      <button id="back-top" class="back-top" type="button" aria-label="Наверх" title="Наверх" aria-hidden="true" tabindex="-1">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 14 6-6 6 6M12 8v12"/></svg>
+      </button>
+      <button id="add-event-fab" class="event-fab" type="button" aria-label="Добавить мероприятие" title="Добавить мероприятие">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    </div>
 
     <nav class="nav" aria-label="Разделы Рапортички">
       <button type="button" data-screen="today" class="nav-today">
@@ -89,10 +89,10 @@
       </button>
       <button type="button" data-screen="group" class="nav-group">
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          <circle cx="9" cy="8" r="3"/>
-          <path d="M3 20v-2a6 6 0 0 1 12 0v2m1-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 4v2"/>
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09c-.66 0-1.25.4-1.51 1Z"/>
         </svg>
-        Группа
+        Настройки
       </button>
     </nav>
 
@@ -100,8 +100,8 @@
       <div id="notice" role="status" aria-live="polite"></div>
       <section class="panel" id="today-panel" aria-label="Отметки"></section>
       <section class="panel" id="sheet-panel" aria-label="Ведомость за месяц"></section>
-      <section class="panel" id="group-panel" aria-label="Настройки группы"></section>
-      <section class="panel" id="events-panel" aria-label="Блокнот мероприятий" hidden></section>
+      <section class="panel" id="group-panel" aria-label="Настройки"></section>
+      <section class="panel" id="events-panel" aria-label="Мероприятия" hidden></section>
     </main>
 
     <dialog id="confirm-dialog">

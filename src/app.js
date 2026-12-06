@@ -1,16 +1,42 @@
 import { KEY, initialState, validateState, dateKey, daysInMonth, setAttendance, copyLesson, clearLesson, monthRows, reconcileStudents } from './model.js';
-import { defaultEventDate, shortEventDate, matchingEventPresets, addEvent, updateEvent, removeEvent, monthEvents, monthEventStats } from './events.js';
+import {
+  defaultEventDate,
+  shortEventDate,
+  matchingEventPresets,
+  templateId,
+  addEvent,
+  updateEvent,
+  removeEvent,
+  monthEvents,
+  monthEventStats,
+  formatEventsText
+} from './events.js';
 import { matchesStudent, studentId } from './roster.js';
 import { setupNavigation } from './navigation.js';
 import { setupAttendanceGesture } from './attendance-gesture.js';
 import { createAttendanceWorkbook, SUMMARY_HEADERS } from './excel.js';
 
 const navigation = setupNavigation(document.querySelector('.nav'), screen => navigate(screen));
-let studentQuery = '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let state = initialState(), storageError = '', date = dateKey(), month = date.slice(0, 7), lesson = 1, draft = [];
-let activeScreen = 'today', notebookOpen = false, eventsMonth = date.slice(0, 7), eventsFilter = 'all';
+
+let state = initialState();
+let storageError = '';
+let date = dateKey();
+let month = date.slice(0, 7);
+let lesson = 1;
+let studentQuery = '';
+let draft = [];
+let templateDraft = [];
+
+let activeScreen = 'today';
+let notebookOpen = false;
+let eventsMonth = date.slice(0, 7);
+let eventsFilter = 'all';
+let eventsTextOpen = false;
+let eventsTextTab = 'solo';
+
+const openAccordions = new Set();
 
 try {
   const saved = localStorage.getItem(KEY);
@@ -52,17 +78,20 @@ function confirmAction(title, text) {
   return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
 }
 
-function syncNavigation(screen) { navigation.sync(screen); }
+function syncNavigation(screen) {
+  navigation.sync(screen);
+}
 
 function navigate(screen) {
   activeScreen = screen;
   $('#' + screen).checked = true;
   if (!notebookOpen) {
     syncNavigation(screen);
-    $('#screen-name').textContent = ' / ' + ({ today: 'Отметки', sheet: 'Ведомость', group: 'Группа' }[screen]);
+    $('#screen-name').textContent = ' / ' + ({ today: 'Отметки', sheet: 'Ведомость', group: 'Настройки' }[screen]);
   }
   if (screen === 'today') renderToday();
   if (screen === 'sheet') renderSheet();
+  if (screen === 'group') renderGroup();
 }
 
 function setNotebookMode(open) {
@@ -70,7 +99,6 @@ function setNotebookMode(open) {
   $('.app').classList.toggle('is-notebook', open);
   $('#notebook-toggle').setAttribute('aria-pressed', String(open));
   $('#events-panel').hidden = !open;
-  $('#add-event-fab').hidden = !open;
   if (open) {
     $('#screen-name').textContent = ' / Мероприятия';
     renderEvents();
@@ -81,22 +109,31 @@ function setNotebookMode(open) {
   syncBackTop();
 }
 
+function setTheme(theme) {
+  const nextTheme = theme === 'light' ? 'light' : 'dark';
+  $('#light').checked = nextTheme === 'light';
+  if (!mutate(next => { next.theme = nextTheme; })) {
+    $('#light').checked = state.theme === 'light';
+    return;
+  }
+  if (!notebookOpen) navigation.sync(activeScreen, false);
+  if (activeScreen === 'group' && !notebookOpen) renderGroup();
+}
+
 const prettyDate = value => new Date(value + 'T12:00:00').toLocaleDateString('ru', { day: 'numeric', month: 'long', weekday: 'short' });
 const prettyMonth = value => new Date(value + '-01T12:00:00').toLocaleDateString('ru', { month: 'long', year: 'numeric' });
 function demoNote() {
-  return state.demo ? '<p class="demo-note">Демонстрационный состав из референса. Замените его своим списком в разделе «Группа».</p>' : '';
+  return state.demo ? '<p class="demo-note">Демонстрационный состав. Замените его своим списком в разделе «Настройки» → «Состав группы».</p>' : '';
 }
 
 function renderToday() {
   const absent = state.marks[date]?.[lesson] || [];
   const late = state.late?.[date]?.[lesson] || [];
   const presentCount = state.students.length - absent.length - late.length;
+
   $('#today-panel').innerHTML = `
     <div class="page-heading">
-      <div>
-        <h1>Кто сегодня на паре?</h1>
-        <p class="subtitle">Отметьте отсутствующих и опоздавших. Часы в ведомости считаются автоматически.</p>
-      </div>
+      <div><h1>Кто сегодня на паре?</h1></div>
       <div class="date-control">
         <button class="button arrow" data-day="-1" aria-label="Предыдущий день">‹</button>
         <input class="button date" type="date" id="mark-date" aria-label="Дата отметок" value="${date}">
@@ -116,26 +153,19 @@ function renderToday() {
             `).join('')}
           </div>
         </div>
-        <div class="lesson-meta">
-          <strong>Одна пара — 2 академических часа</strong>
-          <span>Пропуск — 2 ч · Опоздание — 1 ч</span>
-        </div>
       </div>
       <div class="toolbar">
         <div class="actions">
           <button class="button" id="copy" ${lesson === 1 ? 'disabled' : ''}>Скопировать с ${Math.max(1, lesson - 1)}-й пары</button>
           <button class="button quiet" id="clear" ${!absent.length && !late.length ? 'disabled' : ''}>Очистить пару</button>
         </div>
-        <span class="autosave">Сохранено на устройстве</span>
       </div>
       <div class="roster-caption">
         <h2>Список группы <span class="group-total" id="present-total" aria-live="polite">На паре: ${presentCount}</span></h2>
-        <span>Нажмите — отсутствует<br>Зажмите — опоздал</span>
       </div>
       <div class="roster-search">
-        <label class="field-label" for="student-search">Найти студента</label>
         <div class="search-controls">
-          <input id="student-search" class="text-field" type="search" placeholder="Фамилия или имя" autocomplete="off" value="${esc(studentQuery)}" aria-controls="attendance-roster" aria-describedby="search-result">
+          <input id="student-search" class="text-field" type="search" placeholder="Найти студента…" autocomplete="off" value="${esc(studentQuery)}" aria-label="Найти студента" aria-controls="attendance-roster" aria-describedby="search-result">
           <button type="button" id="reset-search" aria-label="Очистить поиск" ${studentQuery ? '' : 'hidden'}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 7 10 10M17 7 7 17"/></svg>
           </button>
@@ -157,16 +187,19 @@ function renderToday() {
               </span>
             </label>
           </div>
-        `).join('') : '<div class="empty">Список группы пуст. <button class="button" data-go-group>Добавить студентов</button></div>'}
-        <div class="empty" id="search-empty" hidden>Никого не нашли. Проверьте имя или сбросьте поиск.</div>
+        `).join('') : '<div class="empty">Список группы пуст. <button class="button" data-go-group>Открыть настройки</button></div>'}
+        <div class="empty" id="search-empty" hidden>Никого не нашли.</div>
         <div class="roster-footer">
           <span class="absent-count">Отсутствуют: <strong id="absent-total">${absent.length}</strong> · Опоздали: ${late.length}</span>
-          <span class="hint">Нажатие вернёт «На паре» · Зажатие отметит «Опоздал» (1 ч)</span>
         </div>
       </div>
     </div>
-    <p class="bottom-note">Отметки сохраняются на устройстве в браузере Safari. Резервную копию можно сохранить во вкладке «Группа».</p>
-    ${demoNote()}
+    <footer class="page-footnotes">
+      <p>Нажатие на студента — отсутствует (2 академических часа). Зажатие — опоздал (1 час). Повторное нажатие вернёт «На паре».</p>
+      <p>Отметки ведутся отдельно для каждой пары, часы в ведомости считаются автоматически. Кнопка «+» справа внизу создаёт мероприятие на выбранную дату.</p>
+      <p>Все данные сохраняются на этом устройстве. Резервная копия — во вкладке «Настройки».</p>
+      ${demoNote()}
+    </footer>
   `;
   filterRoster();
 }
@@ -185,12 +218,10 @@ function filterRoster() {
 function renderSheet() {
   const rows = monthRows(state, month), days = daysInMonth(month);
   const weekend = d => [0, 6].includes(new Date(`${month}-${String(d).padStart(2, '0')}T12:00:00`).getDay());
+
   $('#sheet-panel').innerHTML = `
     <div class="page-heading">
-      <div>
-        <h1>Ведомость пропусков</h1>
-        <p class="subtitle">Группа ${esc(state.group)} · ${prettyMonth(month)} · Пропущенные академические часы</p>
-      </div>
+      <div><h1>Ведомость пропусков</h1></div>
       <div class="sheet-actions">
         <button class="button" id="print">Просмотр и печать</button>
         <button class="button primary" id="excel">Скачать Excel</button>
@@ -203,7 +234,6 @@ function renderSheet() {
           <input class="button date" type="month" id="sheet-month" aria-label="Месяц ведомости" value="${month}">
           <button class="button arrow" data-month="1" aria-label="Следующий месяц">›</button>
         </div>
-        <p>${rows.length} студентов · Пропуск пары = 2 ч · Опоздание = 1 ч</p>
       </div>
       <div class="table-scroll" tabindex="0" aria-label="Ведомость, прокрутка по горизонтали">
         <table class="sheet-table">
@@ -246,94 +276,172 @@ function renderSheet() {
             </tr>
           </tfoot>
         </table>
-        ${!rows.length ? '<div class="empty">Добавьте студентов в разделе «Группа».</div>' : ''}
-      </div>
-      <div class="table-footer">
-        <span class="legend"><i class="swatch"></i>Выходные дни</span>
-        <span>Нажмите на день для корректировки · Фамилии закреплены слева</span>
+        ${!rows.length ? '<div class="empty">Добавьте студентов в разделе «Настройки».</div>' : ''}
       </div>
     </div>
-    <p class="bottom-note">В Excel — полный месяц, границы ячеек и итоговые часы по каждому студенту (пропуск — 2 ч, опоздание — 1 ч). Пустая ячейка означает отсутствие пропусков.</p>
+    <footer class="page-footnotes">
+      <p>Группа ${esc(state.group)} · ${prettyMonth(month)} · ${rows.length} студентов · Пропуск пары — 2 ч, опоздание — 1 ч.</p>
+      <p>Нажмите на ячейку дня для корректировки отметок. Выходные дни выделены цветом, фамилии закреплены слева.</p>
+      <p>В Excel выгружается полный месяц, границы ячеек и итоговые часы по каждому студенту.</p>
+    </footer>
   `;
+}
+
+function accordionChevron() {
+  return '<svg class="accordion-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
 }
 
 function renderGroup() {
   draft = structuredClone(state.students);
+  templateDraft = structuredClone(state.eventTemplates || []);
+  const rosterOpen = openAccordions.has('roster');
+  const templatesOpen = openAccordions.has('templates');
+  const themeOpen = openAccordions.has('theme');
+
   $('#group-panel').innerHTML = `
     <div class="page-heading">
-      <div>
-        <h1>Группа ${esc(state.group)}</h1>
-        <p class="subtitle">Состав группы, название и резервная копия — всё в одном месте.</p>
-        ${demoNote()}
-      </div>
+      <div><h1>Настройки</h1></div>
     </div>
-    <div class="settings-layout">
-      <section class="settings-section group-editor">
-        <h2>Состав группы</h2>
-        <p>Исправьте имя прямо в строке или введите весь список целиком.</p>
-        <label for="group-name" class="field-label">Название группы</label>
-        <input id="group-name" class="text-field group-name-field" maxlength="80" value="${esc(state.group)}">
-        <div class="group-list-heading">
-          <div class="field-label">Студенты <span class="group-total" id="group-total"></span></div>
-          <button class="button" id="add">＋ Добавить</button>
-        </div>
-        <ol class="group-list" aria-label="Редактирование состава группы"></ol>
-        <details class="group-bulk">
-          <summary>Ввести список целиком</summary>
-          <p>Каждый студент — с новой строки, без номеров. Список заменит текущий состав после сохранения. Совпадающие имена сохранят историю.</p>
-          <label class="field-label" for="students">Фамилии и имена</label>
-          <textarea id="students" class="text-field" spellcheck="false" placeholder="Иванов Иван\nПетров Пётр"></textarea>
-          <button class="button" id="apply-bulk">Применить список к редактору</button>
-        </details>
-        <p class="group-error" role="alert" id="group-error"></p>
-        <div class="group-save-bar">
-          <small>При сохранении список сортируется по алфавиту.</small>
-          <button class="button primary" id="save-group">Сохранить изменения</button>
+    <div class="settings-stack">
+      <section class="accordion ${rosterOpen ? 'is-open' : ''}" data-accordion-panel="roster">
+        <button type="button" class="accordion-trigger" data-accordion="roster" aria-expanded="${rosterOpen}">
+          <span>Состав группы</span>
+          <span class="accordion-right">
+            <span>${esc(state.group)} · ${state.students.length}</span>
+            ${accordionChevron()}
+          </span>
+        </button>
+        <div class="accordion-body">
+          <div class="accordion-inner">
+            <div class="accordion-content">
+              <label for="group-name" class="field-label">Название группы</label>
+              <input id="group-name" class="text-field group-name-field" maxlength="80" value="${esc(state.group)}">
+              <div class="group-list-heading">
+                <div class="field-label">Студенты <span class="group-total" id="group-total"></span></div>
+                <button type="button" class="button" id="add">＋ Добавить</button>
+              </div>
+              <ol class="group-list" aria-label="Редактирование состава группы"></ol>
+              <details class="group-bulk">
+                <summary>Ввести список целиком</summary>
+                <label class="field-label" for="students">Фамилии и имена</label>
+                <textarea id="students" class="text-field" spellcheck="false" placeholder="Иванов Иван&#10;Петров Пётр"></textarea>
+                <button type="button" class="button" id="apply-bulk">Применить список</button>
+              </details>
+              <p class="group-error" role="alert" id="group-error"></p>
+              <div class="group-save-bar">
+                <button type="button" class="button primary" id="save-group">Сохранить изменения</button>
+              </div>
+            </div>
+          </div>
         </div>
       </section>
-      <div>
-        <section class="settings-section">
-          <h2>Резервная копия</h2>
-          <p>Скачайте все отметки и список группы одним файлом. Копия пригодится при смене телефона или очистке браузера.</p>
-          <div class="actions">
-            <button class="button" id="backup">Скачать копию</button>
-            <button class="button" id="restore">Восстановить из файла</button>
-            <input type="file" id="restore-file" aria-label="Файл резервной копии" accept="application/json,.json" hidden>
+
+      <section class="accordion ${templatesOpen ? 'is-open' : ''}" data-accordion-panel="templates">
+        <button type="button" class="accordion-trigger" data-accordion="templates" aria-expanded="${templatesOpen}">
+          <span>Шаблоны мероприятий</span>
+          <span class="accordion-right">
+            <span id="templates-count">${templateDraft.length}</span>
+            ${accordionChevron()}
+          </span>
+        </button>
+        <div class="accordion-body">
+          <div class="accordion-inner">
+            <div class="accordion-content">
+              <ul class="template-list" id="template-list" aria-label="Шаблоны мероприятий"></ul>
+              <p class="group-error" role="alert" id="templates-error"></p>
+              <div class="template-actions">
+                <button type="button" class="button" id="add-template">＋ Добавить</button>
+                <button type="button" class="button primary" id="save-templates">Сохранить шаблоны</button>
+              </div>
+            </div>
           </div>
-          <p class="group-note">Перед изменением состава группы скачайте копию, чтобы сохранить прежний список и историю отметок.</p>
-          <div class="storage-info">Все данные хранятся на этом устройстве в памяти браузера Safari</div>
-        </section>
-        <section class="settings-section">
-          <h2>Рапортичка под рукой</h2>
-          <p style="margin-bottom:0">На iPhone откройте сайт в Safari, нажмите «Поделиться» (иконка квадрата со стрелкой вверх) и выберите «На экран “Домой”». Сайт будет открываться как отдельное приложение на весь экран, а все отметки сохраняются на устройстве автоматически.</p>
-        </section>
-      </div>
+        </div>
+      </section>
+
+      <section class="accordion ${themeOpen ? 'is-open' : ''}" data-accordion-panel="theme">
+        <button type="button" class="accordion-trigger" data-accordion="theme" aria-expanded="${themeOpen}">
+          <span>Тема оформления</span>
+          <span class="accordion-right">
+            <span>${state.theme === 'light' ? 'Светлая' : 'Тёмная'}</span>
+            ${accordionChevron()}
+          </span>
+        </button>
+        <div class="accordion-body">
+          <div class="accordion-inner">
+            <div class="accordion-content">
+              <div class="theme-grid" role="group" aria-label="Выбор темы">
+                <button type="button" class="theme-option" data-set-theme="dark" aria-pressed="${state.theme !== 'light'}">
+                  <span class="theme-swatch is-dark" aria-hidden="true"></span>
+                  <span>Тёмная</span>
+                </button>
+                <button type="button" class="theme-option" data-set-theme="light" aria-pressed="${state.theme === 'light'}">
+                  <span class="theme-swatch is-light" aria-hidden="true"></span>
+                  <span>Светлая</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section class="backup-section">
+        <h2>Резервная копия</h2>
+        <div class="actions">
+          <button type="button" class="button" id="backup">Скачать копию</button>
+          <button type="button" class="button" id="restore">Восстановить из файла</button>
+          <input type="file" id="restore-file" aria-label="Файл резервной копии" accept="application/json,.json" hidden>
+        </div>
+      </section>
     </div>
+    <footer class="page-footnotes">
+      <p>При сохранении состава группы список сортируется по алфавиту; совпадающие имена сохраняют историю. При массовом вводе пишите каждого студента с новой строки без номеров.</p>
+      <p>В шаблонах мероприятий первое поле — название кнопки-подсказки, второе — текст, который вставляется в запись (если оставить пустым, вставится название кнопки).</p>
+      <p>Все данные хранятся на этом устройстве в памяти Safari. Перед изменением состава группы или очисткой браузера сохраняйте резервную копию.</p>
+      <p>На iPhone откройте сайт в Safari → «Поделиться» → «На экран “Домой”», чтобы запускать Рапортичку как приложение.</p>
+      ${demoNote()}
+    </footer>
   `;
   renderDraft();
+  renderTemplateDraft();
 }
 
 function renderDraft() {
-  $('.group-list').innerHTML = draft.map((s, i) => `
+  const list = $('.group-list');
+  if (!list) return;
+  list.innerHTML = draft.map((s, i) => `
     <li>
       <input data-draft="${i}" value="${esc(s.name)}" maxlength="150" aria-label="Имя студента ${i + 1}">
-      <button class="group-remove" data-remove="${i}" aria-label="Удалить ${esc(s.name) || 'студента'}">×</button>
+      <button type="button" class="group-remove" data-remove="${i}" aria-label="Удалить ${esc(s.name) || 'студента'}">×</button>
     </li>
   `).join('');
-  $('#group-total').textContent = `${draft.length} человек`;
+  $('#group-total').textContent = `${draft.length}`;
+}
+
+function renderTemplateDraft() {
+  const list = $('#template-list');
+  if (!list) return;
+  list.innerHTML = templateDraft.length ? templateDraft.map((tpl, i) => `
+    <li class="template-item">
+      <input type="text" data-tpl-label="${i}" value="${esc(tpl.label)}" maxlength="80" placeholder="Кнопка (например: Работодатели)" aria-label="Название шаблона ${i + 1}">
+      <input type="text" data-tpl-text="${i}" value="${esc(tpl.text)}" maxlength="200" placeholder="Текст в заметке" aria-label="Текст шаблона ${i + 1}">
+      <button type="button" class="group-remove" data-tpl-remove="${i}" aria-label="Удалить шаблон">×</button>
+    </li>
+  `).join('') : '<li class="empty">Шаблонов пока нет. Нажмите «＋ Добавить».</li>';
+  const badge = $('#templates-count');
+  if (badge) badge.textContent = String(templateDraft.length);
 }
 
 function syncEventSuggestions(id, query) {
   const box = $(`[data-event-suggestions="${id}"]`);
   if (!box) return;
-  const presets = matchingEventPresets(query);
+  const presets = matchingEventPresets(query, state.eventTemplates);
   if (!presets.length) {
     box.hidden = true;
     box.innerHTML = '';
     return;
   }
-  box.innerHTML = presets.map(preset =>
-    `<button type="button" class="event-preset-chip" data-event-preset="${id}" data-preset-value="${esc(preset)}">${esc(preset)}</button>`
+  box.innerHTML = presets.map(tpl =>
+    `<button type="button" class="event-preset-chip" data-event-preset="${id}" data-preset-value="${esc(tpl.text)}">${esc(tpl.label)}</button>`
   ).join('');
   box.hidden = false;
 }
@@ -347,19 +455,11 @@ function hideEventSuggestions(id) {
 function renderEvents() {
   const stats = monthEventStats(state, eventsMonth);
   const items = monthEvents(state, eventsMonth, eventsFilter);
-  const emptyText = stats.total === 0
-    ? `За ${prettyMonth(eventsMonth)} записей пока нет. Нажмите «+» слева внизу, чтобы добавить мероприятие.`
-    : 'В выбранной категории за этот месяц записей нет.';
+  const textContent = eventsTextOpen ? formatEventsText(state, eventsMonth, eventsTextTab) : '';
 
   $('#events-panel').innerHTML = `
     <div class="page-heading">
-      <div>
-        <h1>Мероприятия</h1>
-        <p class="subtitle">${prettyMonth(eventsMonth)} · Галочка справа — участвовал только я</p>
-      </div>
-      <div class="actions">
-        <button type="button" class="button quiet" id="exit-notebook">← К рапортичке</button>
-      </div>
+      <div><h1>Мероприятия</h1></div>
     </div>
     <div class="workspace">
       <div class="events-controls">
@@ -370,43 +470,65 @@ function renderEvents() {
         </div>
         <div class="events-filters" role="group" aria-label="Фильтр мероприятий">
           <button type="button" class="events-filter" data-events-filter="all" aria-pressed="${eventsFilter === 'all'}">Все (${stats.total})</button>
-          <button type="button" class="events-filter" data-events-filter="group" aria-pressed="${eventsFilter === 'group'}">Группа (${stats.group})</button>
           <button type="button" class="events-filter" data-events-filter="solo" aria-pressed="${eventsFilter === 'solo'}">Я (${stats.solo})</button>
+          <button type="button" class="events-filter" data-events-filter="group" aria-pressed="${eventsFilter === 'group'}">Группа (${stats.group})</button>
         </div>
       </div>
       <div class="events-list" id="events-list">
-        ${items.length ? items.map(ev => `
-          <article class="event-row ${ev.solo ? 'is-solo' : ''}" data-event-row="${ev.id}">
-            <div class="event-line">
-              <label class="event-date-chip" aria-label="Дата мероприятия: ${shortEventDate(ev.date)}">
-                <span>${shortEventDate(ev.date)}</span>
-                <input type="date" data-event-date="${ev.id}" value="${ev.date}">
-              </label>
-              <span class="event-dash" aria-hidden="true">–</span>
-              <input
-                type="text"
-                class="event-title"
-                data-event-title="${ev.id}"
-                value="${esc(ev.title)}"
-                maxlength="200"
-                placeholder="Мероприятие…"
-                autocomplete="off"
-                aria-label="Название мероприятия"
-              >
-              <div class="event-solo">
-                <input type="checkbox" id="solo-${ev.id}" data-event-solo="${ev.id}" ${ev.solo ? 'checked' : ''}>
-                <label for="solo-${ev.id}" aria-label="Участвовал только я" title="Только я">
-                  <span class="event-solo-box" aria-hidden="true">✓</span>
+        ${items.length ? items.map(ev => {
+          const isGroup = !ev.solo;
+          return `
+            <article class="event-row ${isGroup ? 'is-group' : ''}" data-event-row="${ev.id}">
+              <div class="event-line">
+                <label class="event-date-chip" aria-label="Дата мероприятия: ${shortEventDate(ev.date)}">
+                  <span>${shortEventDate(ev.date)}</span>
+                  <input type="date" data-event-date="${ev.id}" value="${ev.date}">
                 </label>
+                <span class="event-dash" aria-hidden="true">–</span>
+                <input
+                  type="text"
+                  class="event-title"
+                  data-event-title="${ev.id}"
+                  value="${esc(ev.title)}"
+                  maxlength="200"
+                  placeholder="Мероприятие…"
+                  autocomplete="off"
+                  aria-label="Название мероприятия"
+                >
+                <div class="event-group-check">
+                  <input type="checkbox" id="group-ev-${ev.id}" data-event-group="${ev.id}" ${isGroup ? 'checked' : ''}>
+                  <label for="group-ev-${ev.id}" aria-label="Участвовала группа" title="Участвовала группа">
+                    <span class="event-check-box" aria-hidden="true">✓</span>
+                  </label>
+                </div>
+                <button type="button" class="event-remove" data-event-remove="${ev.id}" aria-label="Удалить мероприятие">×</button>
               </div>
-              <button type="button" class="event-remove" data-event-remove="${ev.id}" aria-label="Удалить мероприятие">×</button>
-            </div>
-            <div class="event-suggestions" data-event-suggestions="${ev.id}" hidden></div>
-          </article>
-        `).join('') : `<div class="empty">${emptyText}</div>`}
+              <div class="event-suggestions" data-event-suggestions="${ev.id}" hidden></div>
+            </article>
+          `;
+        }).join('') : '<div class="empty">Записей пока нет.</div>'}
       </div>
+      <div class="events-text-bar">
+        <button type="button" class="button" id="toggle-events-text" aria-expanded="${eventsTextOpen}">${eventsTextOpen ? 'Скрыть текст' : 'Показать текстом'}</button>
+      </div>
+      ${eventsTextOpen ? `
+        <div class="events-text-panel" id="events-text-panel">
+          <div class="events-text-header">
+            <div class="events-text-tabs" role="tablist" aria-label="Список мероприятий текстом">
+              <button type="button" class="events-filter" role="tab" data-events-text-tab="solo" aria-pressed="${eventsTextTab === 'solo'}">Только я</button>
+              <button type="button" class="events-filter" role="tab" data-events-text-tab="group" aria-pressed="${eventsTextTab === 'group'}">Вся группа</button>
+            </div>
+            ${textContent ? '<button type="button" class="button quiet" id="copy-events-text">Копировать</button>' : ''}
+          </div>
+          <pre class="events-text-output ${textContent ? '' : 'events-text-empty'}" id="events-text-output">${textContent ? esc(textContent) : 'В этом списке за выбранный месяц пока пусто.'}</pre>
+        </div>
+      ` : ''}
     </div>
-    <p class="bottom-note">Записи мероприятий сохраняются на этом устройстве и попадают в резервную копию.</p>
+    <footer class="page-footnotes">
+      <p>Галочка справа означает, что участвовала вся группа; без галочки — участвовал только я.</p>
+      <p>Нажмите «+» справа внизу, чтобы добавить запись. При нажатии на поле названия появляются шаблоны (настраиваются во вкладке «Настройки»).</p>
+      <p>Нажмите на «Рапортичка» вверху или на иконку блокнота, чтобы вернуться к отметкам. Все записи сохраняются на устройстве и попадают в резервную копию.</p>
+    </footer>
   `;
 }
 
@@ -456,17 +578,69 @@ async function saveGroup() {
     renderToday();
     renderSheet();
     $('#header-group').textContent = state.group;
-    notify('Состав группы сохранён и отсортирован по алфавиту.');
+    notify('Состав группы сохранён.');
+  }
+}
+
+function saveTemplates() {
+  const error = $('#templates-error');
+  const cleaned = [];
+  for (const tpl of templateDraft) {
+    const label = tpl.label.trim();
+    const text = tpl.text.trim() || label;
+    if (!label) {
+      error.textContent = 'Заполните название каждого шаблона или удалите пустую строку.';
+      return;
+    }
+    if (label.length > 80 || text.length > 200) {
+      error.textContent = 'Название шаблона — до 80 символов, текст — до 200 символов.';
+      return;
+    }
+    cleaned.push({ id: tpl.id || templateId(), label, text });
+  }
+  if (mutate(next => { next.eventTemplates = cleaned; })) {
+    renderGroup();
+    if (notebookOpen) renderEvents();
+    notify('Шаблоны мероприятий сохранены.');
+  }
+}
+
+function createEventAndFocus(eventDate) {
+  let created = null;
+  if (mutate(next => { created = addEvent(next, { date: eventDate, solo: true }); })) {
+    eventsMonth = eventDate.slice(0, 7);
+    if (eventsFilter === 'group') eventsFilter = 'all';
+    if (!notebookOpen) {
+      setNotebookMode(true);
+    } else {
+      renderEvents();
+    }
+    const input = $(`[data-event-title="${created.id}"]`);
+    if (input) {
+      input.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+      input.focus();
+      syncEventSuggestions(created.id, '');
+    }
   }
 }
 
 document.addEventListener('input', event => {
   if (event.target.matches('[data-draft]')) draft[Number(event.target.dataset.draft)].name = event.target.value;
+  if (event.target.matches('[data-tpl-label]')) templateDraft[Number(event.target.dataset.tplLabel)].label = event.target.value;
+  if (event.target.matches('[data-tpl-text]')) templateDraft[Number(event.target.dataset.tplText)].text = event.target.value;
   if (event.target.id === 'student-search') { studentQuery = event.target.value; filterRoster(); }
   if (event.target.dataset.eventTitle) {
     const id = event.target.dataset.eventTitle;
     mutate(next => updateEvent(next, id, { title: event.target.value }));
     syncEventSuggestions(id, event.target.value);
+    if (eventsTextOpen) {
+      const out = $('#events-text-output');
+      if (out) {
+        const text = formatEventsText(state, eventsMonth, eventsTextTab);
+        out.textContent = text || 'В этом списке за выбранный месяц пока пусто.';
+        out.classList.toggle('events-text-empty', !text);
+      }
+    }
   }
 });
 
@@ -484,7 +658,6 @@ document.addEventListener('focusout', event => {
 
 document.addEventListener('pointerdown', event => {
   if (event.target.closest?.('[data-event-preset]')) {
-    // Prevent input blur before the tap/click applies the chosen suggestion on iOS Safari.
     event.preventDefault();
   }
 });
@@ -493,9 +666,7 @@ async function handleChange(event) {
   const el = event.target;
   if (el.name === 'screen') { navigate(el.id); return; }
   if (el.id === 'light') {
-    const theme = el.checked ? 'light' : 'dark';
-    if (!mutate(next => next.theme = theme)) el.checked = state.theme === 'light';
-    if (!notebookOpen) navigation.sync(document.querySelector('input[name="screen"]:checked').id, false);
+    setTheme(el.checked ? 'light' : 'dark');
     return;
   }
   if (el.id === 'mark-date' && el.value) { date = el.value; renderToday(); }
@@ -519,9 +690,10 @@ async function handleChange(event) {
       renderEvents();
     }
   }
-  if (el.dataset.eventSolo) {
-    const id = el.dataset.eventSolo;
-    if (mutate(next => updateEvent(next, id, { solo: el.checked }))) renderEvents();
+  if (el.dataset.eventGroup) {
+    const id = el.dataset.eventGroup;
+    // Checked = whole group participated (solo: false), unchecked = solo (solo: true)
+    if (mutate(next => updateEvent(next, id, { solo: !el.checked }))) renderEvents();
     else el.checked = !el.checked;
   }
   if (el.id === 'restore-file' && el.files[0]) {
@@ -568,23 +740,24 @@ document.addEventListener('click', async event => {
     }
     return;
   }
+
   const el = event.target.closest('button');
   if (!el) return;
-  if (el.id === 'back-top') { window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); return; }
+
+  if (el.id === 'brand-home') {
+    activeScreen = 'today';
+    if (notebookOpen) setNotebookMode(false);
+    else navigate('today');
+    return;
+  }
+  if (el.id === 'back-top') {
+    window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    return;
+  }
   if (el.id === 'notebook-toggle') { setNotebookMode(!notebookOpen); return; }
-  if (el.id === 'exit-notebook') { setNotebookMode(false); return; }
   if (el.id === 'add-event-fab') {
-    let created = null;
-    if (mutate(next => { created = addEvent(next, { date: defaultEventDate(eventsMonth) }); })) {
-      if (eventsFilter === 'solo') eventsFilter = 'all';
-      renderEvents();
-      const input = $(`[data-event-title="${created.id}"]`);
-      if (input) {
-        input.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
-        input.focus();
-        syncEventSuggestions(created.id, '');
-      }
-    }
+    const targetDate = notebookOpen ? defaultEventDate(eventsMonth) : date;
+    createEventAndFocus(targetDate);
     return;
   }
   if (el.dataset.eventsMonth) {
@@ -599,6 +772,28 @@ document.addEventListener('click', async event => {
     renderEvents();
     return;
   }
+  if (el.id === 'toggle-events-text') {
+    eventsTextOpen = !eventsTextOpen;
+    if (eventsTextOpen) eventsTextTab = 'solo';
+    renderEvents();
+    return;
+  }
+  if (el.dataset.eventsTextTab) {
+    eventsTextTab = el.dataset.eventsTextTab;
+    renderEvents();
+    return;
+  }
+  if (el.id === 'copy-events-text') {
+    const text = formatEventsText(state, eventsMonth, eventsTextTab);
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Список мероприятий скопирован.');
+    } catch {
+      notify('Выделите и скопируйте текст вручную.');
+    }
+    return;
+  }
   if (el.dataset.eventPreset) {
     const id = el.dataset.eventPreset;
     const title = el.dataset.presetValue || '';
@@ -609,6 +804,7 @@ document.addEventListener('click', async event => {
         input.blur();
       }
       hideEventSuggestions(id);
+      if (eventsTextOpen) renderEvents();
     }
     return;
   }
@@ -623,12 +819,43 @@ document.addEventListener('click', async event => {
     }
     return;
   }
+
+  if (el.dataset.accordion) {
+    const key = el.dataset.accordion;
+    const panel = $(`[data-accordion-panel="${key}"]`);
+    const opening = !openAccordions.has(key);
+    if (opening) openAccordions.add(key);
+    else openAccordions.delete(key);
+    if (panel) {
+      panel.classList.toggle('is-open', opening);
+      el.setAttribute('aria-expanded', String(opening));
+    }
+    return;
+  }
+  if (el.dataset.setTheme) {
+    setTheme(el.dataset.setTheme);
+    return;
+  }
+  if (el.id === 'add-template') {
+    if (templateDraft.length >= 100) { $('#templates-error').textContent = 'Максимум 100 шаблонов.'; return; }
+    templateDraft.push({ id: templateId(), label: '', text: '' });
+    renderTemplateDraft();
+    $('#template-list li:last-child input')?.focus();
+    return;
+  }
+  if (el.dataset.tplRemove !== undefined) {
+    templateDraft.splice(Number(el.dataset.tplRemove), 1);
+    renderTemplateDraft();
+    return;
+  }
+  if (el.id === 'save-templates') { saveTemplates(); return; }
+
   if (el.id === 'reset-search') { const input = $('#student-search'); input.blur(); studentQuery = ''; input.value = ''; filterRoster(); return; }
   if (el.dataset.screen) { navigate(el.dataset.screen); return; }
   if (el.dataset.day) { const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + Number(el.dataset.day)); date = dateKey(d); renderToday(); }
   if (el.dataset.month) { const d = new Date(month + '-01T12:00:00'); d.setMonth(d.getMonth() + Number(el.dataset.month)); month = dateKey(d).slice(0, 7); renderSheet(); }
-  if (el.dataset.editDay) { date = `${month}-${el.dataset.editDay.padStart(2, '0')}`; navigate('today'); notify(`Открыты отметки: ${prettyDate(date)}. Выберите нужную пару.`); }
-  if (el.hasAttribute('data-go-group')) navigate('group');
+  if (el.dataset.editDay) { date = `${month}-${el.dataset.editDay.padStart(2, '0')}`; navigate('today'); notify(`Открыты отметки: ${prettyDate(date)}.`); }
+  if (el.hasAttribute('data-go-group')) { openAccordions.add('roster'); navigate('group'); }
   if (el.id === 'copy') {
     if (((state.marks[date]?.[lesson] || []).length || (state.late?.[date]?.[lesson] || []).length) && !await confirmAction('Заменить отметки пары?', 'Текущие отметки будут заменены отметками предыдущей пары.')) return;
     if (mutate(next => copyLesson(next, date, lesson))) { renderToday(); notify('Отметки скопированы.'); }
@@ -640,7 +867,7 @@ document.addEventListener('click', async event => {
     if (draft.length >= 200) { $('#group-error').textContent = 'Максимум 200 студентов.'; return; }
     draft.push({ id: studentId(), name: '' });
     renderDraft();
-    $('.group-list li:last-child input').focus();
+    $('.group-list li:last-child input')?.focus();
   }
   if (el.dataset.remove !== undefined) { draft.splice(Number(el.dataset.remove), 1); renderDraft(); }
   if (el.id === 'apply-bulk') {
@@ -648,7 +875,7 @@ document.addEventListener('click', async event => {
     if (names.length > 200 || names.some(n => n.length > 150)) { $('#group-error').textContent = 'Не больше 200 студентов, до 150 символов в имени.'; return; }
     draft = names.map(name => ({ id: state.students.find(s => s.name === name)?.id || studentId(), name }));
     renderDraft();
-    $('#group-error').textContent = 'Список перенесён в редактор. Нажмите «Сохранить изменения».';
+    $('#group-error').textContent = 'Список перенесён. Нажмите «Сохранить изменения».';
   }
   if (el.id === 'save-group') await saveGroup();
   if (el.id === 'backup') { try { await download(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), `Рапортичка-${dateKey()}.json`); } catch {} }
@@ -667,7 +894,15 @@ function renderAll() {
 }
 
 function syncBackTop() {
-  $('#back-top').hidden = window.scrollY < Math.max(480, window.innerHeight * .75);
+  const stack = $('.fab-stack');
+  const button = $('#back-top');
+  if (!stack || !button) return;
+  const progress = Math.max(0, Math.min(1, (window.scrollY - 60) / 260));
+  stack.style.setProperty('--scroll-reveal', progress.toFixed(3));
+  const visible = progress > 0.25;
+  button.classList.toggle('is-visible', visible);
+  button.setAttribute('aria-hidden', String(!visible));
+  button.tabIndex = visible ? 0 : -1;
 }
 
 window.addEventListener('scroll', syncBackTop, { passive: true });

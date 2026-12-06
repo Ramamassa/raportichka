@@ -1,22 +1,24 @@
-import { dateKey } from './model.js';
-
-export const EVENT_PRESETS = [
-  'Классный час',
-  'Субботник',
-  'Спортивное мероприятие',
-  'Концерт / фестиваль',
-  'Волонтёрство',
-  'Конференция / олимпиада',
-  'Экскурсия',
-  'Собрание старост'
+export const DEFAULT_EVENT_TEMPLATES = [
+  { id: 'tpl-1', label: 'Классный час', text: 'Классный час' },
+  { id: 'tpl-2', label: 'Старостат', text: 'Старостат' },
+  { id: 'tpl-3', label: 'Работодатели', text: 'Встреча с работодателями' }
 ];
+
+function todayKey(date = new Date()) {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
 
 export function eventId() {
   const bytes = crypto.getRandomValues(new Uint8Array(12));
   return 'event-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
-export function defaultEventDate(month, today = dateKey()) {
+export function templateId() {
+  const bytes = crypto.getRandomValues(new Uint8Array(8));
+  return 'tpl-' + Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+export function defaultEventDate(month, today = todayKey()) {
   if (today.startsWith(`${month}-`)) return today;
   return `${month}-01`;
 }
@@ -25,16 +27,17 @@ export function shortEventDate(date) {
   return `${date.slice(8, 10)}.${date.slice(5, 7)}`;
 }
 
-const normalizePreset = value => String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
+const normalize = value => String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
 
-export function matchingEventPresets(query = '') {
-  const needle = normalizePreset(query);
-  if (!needle) return [...EVENT_PRESETS];
-  if (EVENT_PRESETS.some(preset => normalizePreset(preset) === needle)) return [];
-  return EVENT_PRESETS.filter(preset => normalizePreset(preset).includes(needle));
+export function matchingEventPresets(query = '', templates = DEFAULT_EVENT_TEMPLATES) {
+  const list = Array.isArray(templates) ? templates : DEFAULT_EVENT_TEMPLATES;
+  const needle = normalize(query);
+  if (!needle) return [...list];
+  if (list.some(tpl => normalize(tpl.text) === needle)) return [];
+  return list.filter(tpl => normalize(tpl.label).includes(needle) || normalize(tpl.text).includes(needle));
 }
 
-export function addEvent(state, { date, title = '', solo = false }) {
+export function addEvent(state, { date, title = '', solo = true }) {
   state.events ??= [];
   const item = {
     id: eventId(),
@@ -83,4 +86,11 @@ export function monthEventStats(state, month) {
     group: items.length - solo,
     solo
   };
+}
+
+export function formatEventsText(state, month, scope = 'solo') {
+  const items = monthEvents(state, month, scope);
+  return items
+    .map(ev => `${shortEventDate(ev.date)} — ${ev.title.trim() || 'Без названия'}`)
+    .join('\n');
 }

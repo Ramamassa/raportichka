@@ -1,9 +1,11 @@
+import { DEFAULT_EVENT_TEMPLATES } from './events.js';
+
 export const KEY = 'group-journal.v1';
 export const dateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
 export const daysInMonth = month => new Date(Number(month.slice(0,4)), Number(month.slice(5,7)), 0).getDate();
 export function initialState() {
   const names = ['Абрамова Алина','Белова Дарья','Васильев Артём','Волкова Мария','Громов Никита','Данилова Софья','Егорова Полина','Зайцев Максим','Иванова Анна','Козлов Илья','Лебедева Ева','Морозов Даниил'];
-  return { version:1, group:'ИС-23', demo:true, students:names.map((name,i)=>({id:`student-${i+1}`,name})), marks:{}, late:{}, events:[], theme:'dark' };
+  return { version:1, group:'ИС-23', demo:true, students:names.map((name,i)=>({id:`student-${i+1}`,name})), marks:{}, late:{}, events:[], eventTemplates:DEFAULT_EVENT_TEMPLATES.map(t=>({...t})), theme:'dark' };
 }
 export function validateState(value) {
   if (!value || value.version !== 1 || typeof value.group !== 'string' || !value.group.trim() || value.group.length > 80 || !Array.isArray(value.students) || value.students.length > 200 || !value.marks || typeof value.marks !== 'object' || Array.isArray(value.marks)) throw new Error('Неверный формат резервной копии.');
@@ -37,7 +39,21 @@ export function validateState(value) {
       events.push({ id: ev.id, date: ev.date, title: ev.title, solo: Boolean(ev.solo) });
     }
   }
-  return { version:1, group:value.group, demo:!!value.demo, students:value.students.map(s=>({id:s.id,name:s.name})), marks:JSON.parse(JSON.stringify(value.marks)), late:JSON.parse(JSON.stringify(late)), events, theme:value.theme === 'light' ? 'light':'dark' };
+  const eventTemplates = [];
+  if (value.eventTemplates === undefined) {
+    for (const tpl of DEFAULT_EVENT_TEMPLATES) eventTemplates.push({ ...tpl });
+  } else {
+    if (!Array.isArray(value.eventTemplates) || value.eventTemplates.length > 100) throw new Error('Некорректный список шаблонов.');
+    const tplIds = new Set();
+    for (const tpl of value.eventTemplates) {
+      if (!tpl || typeof tpl.id !== 'string' || !/^[\w-]{1,80}$/.test(tpl.id) || tplIds.has(tpl.id)) throw new Error('Некорректный идентификатор шаблона.');
+      if (typeof tpl.label !== 'string' || !tpl.label.trim() || tpl.label.length > 80) throw new Error('Некорректное название шаблона.');
+      if (typeof tpl.text !== 'string' || !tpl.text.trim() || tpl.text.length > 200) throw new Error('Некорректный текст шаблона.');
+      tplIds.add(tpl.id);
+      eventTemplates.push({ id: tpl.id, label: tpl.label.trim(), text: tpl.text.trim() });
+    }
+  }
+  return { version:1, group:value.group, demo:!!value.demo, students:value.students.map(s=>({id:s.id,name:s.name})), marks:JSON.parse(JSON.stringify(value.marks)), late:JSON.parse(JSON.stringify(late)), events, eventTemplates, theme:value.theme === 'light' ? 'light':'dark' };
 }
 export function setAttendance(state,date,lesson,id,status) {
   if (!['present','absent','late'].includes(status)) throw new Error('Неверный статус посещения.');
