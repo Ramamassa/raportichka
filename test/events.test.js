@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { initialState, validateState } from '../src/model.js';
+import { THEMES, normalizeTheme } from '../src/themes.js';
 import {
   DEFAULT_EVENT_TEMPLATES,
   defaultEventDate,
@@ -86,4 +87,17 @@ test('validateState handles legacy backups without events/templates and validate
   const badTemplate = structuredClone(s);
   badTemplate.eventTemplates[0].label = '   ';
   assert.throws(() => validateState(badTemplate));
+});
+
+test('all 7 themes validate cleanly and unknown theme falls back to dark', () => {
+  assert.equal(THEMES.length, 7);
+  for (const id of ['dark', 'light', 'navy', 'pink', 'black', 'forest', 'lavender']) {
+    const s = initialState();
+    s.theme = id;
+    assert.equal(validateState(s).theme, id);
+  }
+  assert.equal(normalizeTheme('unknown-theme'), 'dark');
+  const fallback = initialState();
+  fallback.theme = 'unknown-theme';
+  assert.equal(validateState(fallback).theme, 'dark');
 });

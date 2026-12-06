@@ -1,4 +1,4 @@
-const CACHE = 'raportichka-v18';
+const CACHE = 'raportichka-v19';
 const ASSETS = [
   './',
   './index.html',
@@ -7,6 +7,7 @@ const ASSETS = [
   './app.js',
   './attendance-gesture.js',
   './events.js',
+  './themes.js',
   './model.js',
   './roster.js',
   './navigation.js',

@@ -11,6 +11,7 @@ import {
   monthEventStats,
   formatEventsText
 } from './events.js';
+import { THEMES, normalizeTheme, getThemeMeta } from './themes.js';
 import { matchesStudent, studentId } from './roster.js';
 import { setupNavigation } from './navigation.js';
 import { setupAttendanceGesture } from './attendance-gesture.js';
@@ -30,7 +31,10 @@ let draft = [];
 let templateDraft = [];
 
 let activeScreen = 'today';
-let notebookOpen = false;
+let settingsOpen = false;
+let themeMenuOpen = false;
+let backTopVisible = null;
+
 let eventsMonth = date.slice(0, 7);
 let eventsFilter = 'all';
 let eventsTextOpen = false;
@@ -78,46 +82,92 @@ function confirmAction(title, text) {
   return new Promise(resolve => dialog.addEventListener('close', () => resolve(dialog.returnValue === 'ok'), { once: true }));
 }
 
-function syncNavigation(screen) {
-  navigation.sync(screen);
+function syncFabMeta() {
+  const fab = $('#add-event-fab');
+  if (!fab) return;
+  const label = settingsOpen ? 'Перейти к отметкам' : 'Добавить мероприятие';
+  fab.setAttribute('aria-label', label);
+  fab.title = label;
+}
+
+function renderThemePopover() {
+  const popover = $('#theme-popover');
+  if (!popover) return;
+  popover.innerHTML = THEMES.map(theme => `
+    <button
+      type="button"
+      class="theme-dot"
+      role="menuitemradio"
+      data-pick-theme="${theme.id}"
+      aria-checked="${state.theme === theme.id}"
+      aria-label="${theme.name}"
+      title="${theme.name}"
+      style="background:${theme.swatch}"
+    ></button>
+  `).join('');
+}
+
+function setThemeMenu(open) {
+  themeMenuOpen = open;
+  const popover = $('#theme-popover');
+  const toggle = $('#theme-toggle');
+  if (popover) popover.hidden = !open;
+  if (toggle) toggle.setAttribute('aria-expanded', String(open));
+}
+
+function applyThemeDom(themeId) {
+  const meta = getThemeMeta(normalizeTheme(themeId));
+  document.documentElement.dataset.theme = meta.id;
+  const metaTag = document.querySelector('meta[name="theme-color"]');
+  if (metaTag) metaTag.setAttribute('content', meta.metaColor);
+  renderThemePopover();
+}
+
+function setTheme(themeId) {
+  const nextTheme = normalizeTheme(themeId);
+  applyThemeDom(nextTheme);
+  if (!mutate(next => { next.theme = nextTheme; })) {
+    applyThemeDom(state.theme);
+    return;
+  }
+  if (!settingsOpen) navigation.sync(activeScreen, false);
+  if (settingsOpen) renderGroup();
 }
 
 function navigate(screen) {
   activeScreen = screen;
-  $('#' + screen).checked = true;
-  if (!notebookOpen) {
-    syncNavigation(screen);
-    $('#screen-name').textContent = ' / ' + ({ today: 'Отметки', sheet: 'Ведомость', group: 'Настройки' }[screen]);
+  if (settingsOpen) {
+    settingsOpen = false;
+    $('.app').classList.remove('is-settings');
+    $('#settings-toggle').setAttribute('aria-pressed', 'false');
+    $('#group-panel').hidden = true;
+    syncFabMeta();
   }
+  const radio = $('#' + screen);
+  if (radio) radio.checked = true;
+  navigation.sync(screen);
+  $('#screen-name').textContent = ' / ' + ({ today: 'Отметки', events: 'Мероприятия', sheet: 'Ведомость' }[screen]);
   if (screen === 'today') renderToday();
+  if (screen === 'events') renderEvents();
   if (screen === 'sheet') renderSheet();
-  if (screen === 'group') renderGroup();
+  syncBackTop();
 }
 
-function setNotebookMode(open) {
-  notebookOpen = open;
-  $('.app').classList.toggle('is-notebook', open);
-  $('#notebook-toggle').setAttribute('aria-pressed', String(open));
-  $('#events-panel').hidden = !open;
+function setSettingsMode(open) {
+  setThemeMenu(false);
+  settingsOpen = open;
+  $('.app').classList.toggle('is-settings', open);
+  $('#settings-toggle').setAttribute('aria-pressed', String(open));
+  $('#group-panel').hidden = !open;
+  syncFabMeta();
   if (open) {
-    $('#screen-name').textContent = ' / Мероприятия';
-    renderEvents();
+    $('#screen-name').textContent = ' / Настройки';
+    renderGroup();
   } else {
     navigate(activeScreen);
     navigation.sync(activeScreen, false);
   }
   syncBackTop();
-}
-
-function setTheme(theme) {
-  const nextTheme = theme === 'light' ? 'light' : 'dark';
-  $('#light').checked = nextTheme === 'light';
-  if (!mutate(next => { next.theme = nextTheme; })) {
-    $('#light').checked = state.theme === 'light';
-    return;
-  }
-  if (!notebookOpen) navigation.sync(activeScreen, false);
-  if (activeScreen === 'group' && !notebookOpen) renderGroup();
 }
 
 const prettyDate = value => new Date(value + 'T12:00:00').toLocaleDateString('ru', { day: 'numeric', month: 'long', weekday: 'short' });
@@ -197,7 +247,7 @@ function renderToday() {
     <footer class="page-footnotes">
       <p>Нажатие на студента — отсутствует (2 академических часа). Зажатие — опоздал (1 час). Повторное нажатие вернёт «На паре».</p>
       <p>Отметки ведутся отдельно для каждой пары, часы в ведомости считаются автоматически. Кнопка «+» справа внизу создаёт мероприятие на выбранную дату.</p>
-      <p>Все данные сохраняются на этом устройстве. Резервная копия — во вкладке «Настройки».</p>
+      <p>Все данные сохраняются на этом устройстве. Резервная копия — в настройках (иконка шестерёнки справа сверху).</p>
       ${demoNote()}
     </footer>
   `;
@@ -276,7 +326,7 @@ function renderSheet() {
             </tr>
           </tfoot>
         </table>
-        ${!rows.length ? '<div class="empty">Добавьте студентов в разделе «Настройки».</div>' : ''}
+        ${!rows.length ? '<div class="empty">Добавьте студентов в настройках.</div>' : ''}
       </div>
     </div>
     <footer class="page-footnotes">
@@ -297,6 +347,7 @@ function renderGroup() {
   const rosterOpen = openAccordions.has('roster');
   const templatesOpen = openAccordions.has('templates');
   const themeOpen = openAccordions.has('theme');
+  const activeTheme = getThemeMeta(state.theme);
 
   $('#group-panel').innerHTML = `
     <div class="page-heading">
@@ -362,7 +413,7 @@ function renderGroup() {
         <button type="button" class="accordion-trigger" data-accordion="theme" aria-expanded="${themeOpen}">
           <span>Тема оформления</span>
           <span class="accordion-right">
-            <span>${state.theme === 'light' ? 'Светлая' : 'Тёмная'}</span>
+            <span>${esc(activeTheme.name)}</span>
             ${accordionChevron()}
           </span>
         </button>
@@ -370,14 +421,12 @@ function renderGroup() {
           <div class="accordion-inner">
             <div class="accordion-content">
               <div class="theme-grid" role="group" aria-label="Выбор темы">
-                <button type="button" class="theme-option" data-set-theme="dark" aria-pressed="${state.theme !== 'light'}">
-                  <span class="theme-swatch is-dark" aria-hidden="true"></span>
-                  <span>Тёмная</span>
-                </button>
-                <button type="button" class="theme-option" data-set-theme="light" aria-pressed="${state.theme === 'light'}">
-                  <span class="theme-swatch is-light" aria-hidden="true"></span>
-                  <span>Светлая</span>
-                </button>
+                ${THEMES.map(theme => `
+                  <button type="button" class="theme-option" data-set-theme="${theme.id}" aria-pressed="${state.theme === theme.id}">
+                    <span class="theme-swatch" style="background:${theme.swatch}" aria-hidden="true"></span>
+                    <span>${esc(theme.name)}</span>
+                  </button>
+                `).join('')}
               </div>
             </div>
           </div>
@@ -526,8 +575,8 @@ function renderEvents() {
     </div>
     <footer class="page-footnotes">
       <p>Галочка справа означает, что участвовала вся группа; без галочки — участвовал только я.</p>
-      <p>Нажмите «+» справа внизу, чтобы добавить запись. При нажатии на поле названия появляются шаблоны (настраиваются во вкладке «Настройки»).</p>
-      <p>Нажмите на «Рапортичка» вверху или на иконку блокнота, чтобы вернуться к отметкам. Все записи сохраняются на устройстве и попадают в резервную копию.</p>
+      <p>Нажмите «+» справа внизу, чтобы добавить запись. При нажатии на поле названия появляются шаблоны (настраиваются в «Настройках»).</p>
+      <p>Все записи сохраняются на устройстве и попадают в резервную копию.</p>
     </footer>
   `;
 }
@@ -600,7 +649,7 @@ function saveTemplates() {
   }
   if (mutate(next => { next.eventTemplates = cleaned; })) {
     renderGroup();
-    if (notebookOpen) renderEvents();
+    if (activeScreen === 'events' && !settingsOpen) renderEvents();
     notify('Шаблоны мероприятий сохранены.');
   }
 }
@@ -610,8 +659,8 @@ function createEventAndFocus(eventDate) {
   if (mutate(next => { created = addEvent(next, { date: eventDate, solo: true }); })) {
     eventsMonth = eventDate.slice(0, 7);
     if (eventsFilter === 'group') eventsFilter = 'all';
-    if (!notebookOpen) {
-      setNotebookMode(true);
+    if (settingsOpen || activeScreen !== 'events') {
+      navigate('events');
     } else {
       renderEvents();
     }
@@ -662,13 +711,13 @@ document.addEventListener('pointerdown', event => {
   }
 });
 
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && themeMenuOpen) setThemeMenu(false);
+});
+
 async function handleChange(event) {
   const el = event.target;
   if (el.name === 'screen') { navigate(el.id); return; }
-  if (el.id === 'light') {
-    setTheme(el.checked ? 'light' : 'dark');
-    return;
-  }
   if (el.id === 'mark-date' && el.value) { date = el.value; renderToday(); }
   if (el.id === 'sheet-month' && el.value) { month = el.value; renderSheet(); }
   if (el.id === 'events-month' && el.value) { eventsMonth = el.value; renderEvents(); }
@@ -692,7 +741,6 @@ async function handleChange(event) {
   }
   if (el.dataset.eventGroup) {
     const id = el.dataset.eventGroup;
-    // Checked = whole group participated (solo: false), unchecked = solo (solo: true)
     if (mutate(next => updateEvent(next, id, { solo: !el.checked }))) renderEvents();
     else el.checked = !el.checked;
   }
@@ -729,6 +777,10 @@ setupAttendanceGesture(document, controlId => {
 });
 
 document.addEventListener('click', async event => {
+  if (themeMenuOpen && !event.target.closest('#theme-popover') && !event.target.closest('#theme-toggle')) {
+    setThemeMenu(false);
+  }
+
   const label = event.target.closest('label[for]');
   if (label && document.getElementById(label.htmlFor)?.matches('input[type="radio"],input[type="checkbox"]')) {
     event.preventDefault();
@@ -745,19 +797,34 @@ document.addEventListener('click', async event => {
   if (!el) return;
 
   if (el.id === 'brand-home') {
-    activeScreen = 'today';
-    if (notebookOpen) setNotebookMode(false);
-    else navigate('today');
+    setThemeMenu(false);
+    navigate('today');
+    return;
+  }
+  if (el.id === 'theme-toggle') {
+    setThemeMenu(!themeMenuOpen);
+    return;
+  }
+  if (el.dataset.pickTheme) {
+    setTheme(el.dataset.pickTheme);
+    setThemeMenu(false);
+    return;
+  }
+  if (el.id === 'settings-toggle') {
+    setSettingsMode(!settingsOpen);
     return;
   }
   if (el.id === 'back-top') {
     window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
     return;
   }
-  if (el.id === 'notebook-toggle') { setNotebookMode(!notebookOpen); return; }
   if (el.id === 'add-event-fab') {
-    const targetDate = notebookOpen ? defaultEventDate(eventsMonth) : date;
-    createEventAndFocus(targetDate);
+    if (settingsOpen) {
+      navigate('today');
+    } else {
+      const targetDate = activeScreen === 'events' ? defaultEventDate(eventsMonth) : date;
+      createEventAndFocus(targetDate);
+    }
     return;
   }
   if (el.dataset.eventsMonth) {
@@ -855,7 +922,7 @@ document.addEventListener('click', async event => {
   if (el.dataset.day) { const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + Number(el.dataset.day)); date = dateKey(d); renderToday(); }
   if (el.dataset.month) { const d = new Date(month + '-01T12:00:00'); d.setMonth(d.getMonth() + Number(el.dataset.month)); month = dateKey(d).slice(0, 7); renderSheet(); }
   if (el.dataset.editDay) { date = `${month}-${el.dataset.editDay.padStart(2, '0')}`; navigate('today'); notify(`Открыты отметки: ${prettyDate(date)}.`); }
-  if (el.hasAttribute('data-go-group')) { openAccordions.add('roster'); navigate('group'); }
+  if (el.hasAttribute('data-go-group')) { openAccordions.add('roster'); setSettingsMode(true); }
   if (el.id === 'copy') {
     if (((state.marks[date]?.[lesson] || []).length || (state.late?.[date]?.[lesson] || []).length) && !await confirmAction('Заменить отметки пары?', 'Текущие отметки будут заменены отметками предыдущей пары.')) return;
     if (mutate(next => copyLesson(next, date, lesson))) { renderToday(); notify('Отметки скопированы.'); }
@@ -885,21 +952,20 @@ document.addEventListener('click', async event => {
 });
 
 function renderAll() {
-  $('#light').checked = state.theme === 'light';
+  applyThemeDom(state.theme);
   $('#header-group').textContent = state.group;
   renderToday();
+  renderEvents();
   renderSheet();
   renderGroup();
-  if (notebookOpen) renderEvents();
 }
 
 function syncBackTop() {
-  const stack = $('.fab-stack');
   const button = $('#back-top');
-  if (!stack || !button) return;
-  const progress = Math.max(0, Math.min(1, (window.scrollY - 60) / 260));
-  stack.style.setProperty('--scroll-reveal', progress.toFixed(3));
-  const visible = progress > 0.25;
+  if (!button) return;
+  const visible = window.scrollY > 240;
+  if (backTopVisible === visible) return;
+  backTopVisible = visible;
   button.classList.toggle('is-visible', visible);
   button.setAttribute('aria-hidden', String(!visible));
   button.tabIndex = visible ? 0 : -1;
@@ -911,5 +977,6 @@ window.addEventListener('resize', syncBackTop);
 renderAll();
 navigate('today');
 navigation.sync('today', false);
+syncFabMeta();
 syncBackTop();
 if (storageError) notify(storageError, true);

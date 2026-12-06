@@ -1,4 +1,5 @@
 import { DEFAULT_EVENT_TEMPLATES } from './events.js';
+import { normalizeTheme } from './themes.js';
 
 export const KEY = 'group-journal.v1';
 export const dateKey = (date = new Date()) => `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
@@ -53,7 +54,7 @@ export function validateState(value) {
       eventTemplates.push({ id: tpl.id, label: tpl.label.trim(), text: tpl.text.trim() });
     }
   }
-  return { version:1, group:value.group, demo:!!value.demo, students:value.students.map(s=>({id:s.id,name:s.name})), marks:JSON.parse(JSON.stringify(value.marks)), late:JSON.parse(JSON.stringify(late)), events, eventTemplates, theme:value.theme === 'light' ? 'light':'dark' };
+  return { version:1, group:value.group, demo:!!value.demo, students:value.students.map(s=>({id:s.id,name:s.name})), marks:JSON.parse(JSON.stringify(value.marks)), late:JSON.parse(JSON.stringify(late)), events, eventTemplates, theme:normalizeTheme(value.theme) };
 }
 export function setAttendance(state,date,lesson,id,status) {
   if (!['present','absent','late'].includes(status)) throw new Error('Неверный статус посещения.');
