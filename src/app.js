@@ -1,5 +1,5 @@
 import { KEY, initialState, validateState, dateKey, daysInMonth, setAttendance, copyLesson, clearLesson, monthRows, reconcileStudents } from './model.js';
-import { EVENT_PRESETS, defaultEventDate, addEvent, updateEvent, removeEvent, monthEvents, monthEventStats } from './events.js';
+import { defaultEventDate, shortEventDate, matchingEventPresets, addEvent, updateEvent, removeEvent, monthEvents, monthEventStats } from './events.js';
 import { matchesStudent, studentId } from './roster.js';
 import { setupNavigation } from './navigation.js';
 import { setupAttendanceGesture } from './attendance-gesture.js';
@@ -10,7 +10,7 @@ let studentQuery = '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let state = initialState(), storageError = '', date = dateKey(), month = date.slice(0, 7), lesson = 1, draft = [];
-let activeScreen = 'today', notebookOpen = false, eventsMonth = date.slice(0, 7), eventsFilter = 'all', expandedPresetId = null;
+let activeScreen = 'today', notebookOpen = false, eventsMonth = date.slice(0, 7), eventsFilter = 'all';
 
 try {
   const saved = localStorage.getItem(KEY);
@@ -75,7 +75,6 @@ function setNotebookMode(open) {
     $('#screen-name').textContent = ' / Мероприятия';
     renderEvents();
   } else {
-    expandedPresetId = null;
     navigate(activeScreen);
     navigation.sync(activeScreen, false);
   }
@@ -324,18 +323,39 @@ function renderDraft() {
   $('#group-total').textContent = `${draft.length} человек`;
 }
 
+function syncEventSuggestions(id, query) {
+  const box = $(`[data-event-suggestions="${id}"]`);
+  if (!box) return;
+  const presets = matchingEventPresets(query);
+  if (!presets.length) {
+    box.hidden = true;
+    box.innerHTML = '';
+    return;
+  }
+  box.innerHTML = presets.map(preset =>
+    `<button type="button" class="event-preset-chip" data-event-preset="${id}" data-preset-value="${esc(preset)}">${esc(preset)}</button>`
+  ).join('');
+  box.hidden = false;
+}
+
+function hideEventSuggestions(id) {
+  const box = $(`[data-event-suggestions="${id}"]`);
+  if (!box) return;
+  box.hidden = true;
+}
+
 function renderEvents() {
   const stats = monthEventStats(state, eventsMonth);
   const items = monthEvents(state, eventsMonth, eventsFilter);
   const emptyText = stats.total === 0
-    ? `За ${prettyMonth(eventsMonth)} мероприятий пока нет. Нажмите «+» в левом нижнем углу, чтобы добавить первую запись.`
+    ? `За ${prettyMonth(eventsMonth)} записей пока нет. Нажмите «+» слева внизу, чтобы добавить мероприятие.`
     : 'В выбранной категории за этот месяц записей нет.';
 
   $('#events-panel').innerHTML = `
     <div class="page-heading">
       <div>
         <h1>Мероприятия</h1>
-        <p class="subtitle">Группа ${esc(state.group)} · ${prettyMonth(eventsMonth)} · Участие группы и личное участие</p>
+        <p class="subtitle">${prettyMonth(eventsMonth)} · Галочка справа — участвовал только я</p>
       </div>
       <div class="actions">
         <button type="button" class="button quiet" id="exit-notebook">← К рапортичке</button>
@@ -351,46 +371,42 @@ function renderEvents() {
         <div class="events-filters" role="group" aria-label="Фильтр мероприятий">
           <button type="button" class="events-filter" data-events-filter="all" aria-pressed="${eventsFilter === 'all'}">Все (${stats.total})</button>
           <button type="button" class="events-filter" data-events-filter="group" aria-pressed="${eventsFilter === 'group'}">Группа (${stats.group})</button>
-          <button type="button" class="events-filter" data-events-filter="solo" aria-pressed="${eventsFilter === 'solo'}">Только я (${stats.solo})</button>
+          <button type="button" class="events-filter" data-events-filter="solo" aria-pressed="${eventsFilter === 'solo'}">Я (${stats.solo})</button>
         </div>
       </div>
       <div class="events-list" id="events-list">
-        ${items.length ? items.map(ev => {
-          const openPresets = expandedPresetId === ev.id;
-          return `
-            <article class="event-row ${ev.solo ? 'is-solo' : ''}" data-event-row="${ev.id}">
-              <div class="event-meta">
-                <span>${prettyDate(ev.date)}</span>
-                <span class="event-badge"><i class="dot"></i>${ev.solo ? 'Участвовал только я' : 'Участвовала группа'}</span>
+        ${items.length ? items.map(ev => `
+          <article class="event-row ${ev.solo ? 'is-solo' : ''}" data-event-row="${ev.id}">
+            <div class="event-line">
+              <label class="event-date-chip" aria-label="Дата мероприятия: ${shortEventDate(ev.date)}">
+                <span>${shortEventDate(ev.date)}</span>
+                <input type="date" data-event-date="${ev.id}" value="${ev.date}">
+              </label>
+              <span class="event-dash" aria-hidden="true">–</span>
+              <input
+                type="text"
+                class="event-title"
+                data-event-title="${ev.id}"
+                value="${esc(ev.title)}"
+                maxlength="200"
+                placeholder="Мероприятие…"
+                autocomplete="off"
+                aria-label="Название мероприятия"
+              >
+              <div class="event-solo">
+                <input type="checkbox" id="solo-${ev.id}" data-event-solo="${ev.id}" ${ev.solo ? 'checked' : ''}>
+                <label for="solo-${ev.id}" aria-label="Участвовал только я" title="Только я">
+                  <span class="event-solo-box" aria-hidden="true">✓</span>
+                </label>
               </div>
-              <div class="event-main">
-                <input type="date" class="button event-date" data-event-date="${ev.id}" value="${ev.date}" aria-label="Дата мероприятия">
-                <div class="event-title-wrap">
-                  <input type="text" class="text-field event-title" data-event-title="${ev.id}" value="${esc(ev.title)}" maxlength="200" placeholder="Название мероприятия…" aria-label="Название мероприятия">
-                  <button type="button" class="button quiet event-presets-btn" data-event-presets-toggle="${ev.id}" aria-expanded="${openPresets}">Шаблоны</button>
-                </div>
-                <div class="event-solo">
-                  <input type="checkbox" id="solo-${ev.id}" data-event-solo="${ev.id}" ${ev.solo ? 'checked' : ''}>
-                  <label for="solo-${ev.id}">
-                    <span class="event-solo-box" aria-hidden="true">✓</span>
-                    <span>Только я</span>
-                  </label>
-                </div>
-                <button type="button" class="group-remove" data-event-remove="${ev.id}" aria-label="Удалить мероприятие">×</button>
-              </div>
-              ${openPresets ? `
-                <div class="event-presets" aria-label="Готовые варианты мероприятий">
-                  ${EVENT_PRESETS.map(preset => `
-                    <button type="button" class="event-preset-chip" data-event-preset="${ev.id}" data-preset-value="${esc(preset)}">${esc(preset)}</button>
-                  `).join('')}
-                </div>
-              ` : ''}
-            </article>
-          `;
-        }).join('') : `<div class="empty">${emptyText}</div>`}
+              <button type="button" class="event-remove" data-event-remove="${ev.id}" aria-label="Удалить мероприятие">×</button>
+            </div>
+            <div class="event-suggestions" data-event-suggestions="${ev.id}" hidden></div>
+          </article>
+        `).join('') : `<div class="empty">${emptyText}</div>`}
       </div>
     </div>
-    <p class="bottom-note">Записи мероприятий сохраняются на этом устройстве вместе с рапортичкой и включаются в резервную копию.</p>
+    <p class="bottom-note">Записи мероприятий сохраняются на этом устройстве и попадают в резервную копию.</p>
   `;
 }
 
@@ -450,6 +466,26 @@ document.addEventListener('input', event => {
   if (event.target.dataset.eventTitle) {
     const id = event.target.dataset.eventTitle;
     mutate(next => updateEvent(next, id, { title: event.target.value }));
+    syncEventSuggestions(id, event.target.value);
+  }
+});
+
+document.addEventListener('focusin', event => {
+  if (event.target.dataset?.eventTitle) {
+    syncEventSuggestions(event.target.dataset.eventTitle, event.target.value);
+  }
+});
+
+document.addEventListener('focusout', event => {
+  if (event.target.dataset?.eventTitle) {
+    hideEventSuggestions(event.target.dataset.eventTitle);
+  }
+});
+
+document.addEventListener('pointerdown', event => {
+  if (event.target.closest?.('[data-event-preset]')) {
+    // Prevent input blur before the tap/click applies the chosen suggestion on iOS Safari.
+    event.preventDefault();
   }
 });
 
@@ -464,7 +500,7 @@ async function handleChange(event) {
   }
   if (el.id === 'mark-date' && el.value) { date = el.value; renderToday(); }
   if (el.id === 'sheet-month' && el.value) { month = el.value; renderSheet(); }
-  if (el.id === 'events-month' && el.value) { eventsMonth = el.value; expandedPresetId = null; renderEvents(); }
+  if (el.id === 'events-month' && el.value) { eventsMonth = el.value; renderEvents(); }
   if (el.name === 'lesson') { lesson = Number(el.value); renderToday(); }
   if (el.dataset.student) {
     const id = el.dataset.student;
@@ -541,12 +577,12 @@ document.addEventListener('click', async event => {
     let created = null;
     if (mutate(next => { created = addEvent(next, { date: defaultEventDate(eventsMonth) }); })) {
       if (eventsFilter === 'solo') eventsFilter = 'all';
-      expandedPresetId = created.id;
       renderEvents();
       const input = $(`[data-event-title="${created.id}"]`);
       if (input) {
         input.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
         input.focus();
+        syncEventSuggestions(created.id, '');
       }
     }
     return;
@@ -555,7 +591,6 @@ document.addEventListener('click', async event => {
     const d = new Date(eventsMonth + '-01T12:00:00');
     d.setMonth(d.getMonth() + Number(el.dataset.eventsMonth));
     eventsMonth = dateKey(d).slice(0, 7);
-    expandedPresetId = null;
     renderEvents();
     return;
   }
@@ -564,18 +599,16 @@ document.addEventListener('click', async event => {
     renderEvents();
     return;
   }
-  if (el.dataset.eventPresetsToggle) {
-    const id = el.dataset.eventPresetsToggle;
-    expandedPresetId = expandedPresetId === id ? null : id;
-    renderEvents();
-    return;
-  }
   if (el.dataset.eventPreset) {
     const id = el.dataset.eventPreset;
     const title = el.dataset.presetValue || '';
     if (mutate(next => updateEvent(next, id, { title }))) {
-      expandedPresetId = null;
-      renderEvents();
+      const input = $(`[data-event-title="${id}"]`);
+      if (input) {
+        input.value = title;
+        input.blur();
+      }
+      hideEventSuggestions(id);
     }
     return;
   }
@@ -583,9 +616,8 @@ document.addEventListener('click', async event => {
     const id = el.dataset.eventRemove;
     const current = (state.events || []).find(ev => ev.id === id);
     if (!current) return;
-    if (current.title.trim() && !await confirmAction('Удалить мероприятие?', `Запись «${current.title.trim()}» за ${prettyDate(current.date)} будет удалена.`)) return;
+    if (current.title.trim() && !await confirmAction('Удалить мероприятие?', `Запись «${current.title.trim()}» за ${shortEventDate(current.date)} будет удалена.`)) return;
     if (mutate(next => removeEvent(next, id))) {
-      if (expandedPresetId === id) expandedPresetId = null;
       renderEvents();
       notify('Запись мероприятия удалена.');
     }

@@ -21,6 +21,19 @@ export function defaultEventDate(month, today = dateKey()) {
   return `${month}-01`;
 }
 
+export function shortEventDate(date) {
+  return `${date.slice(8, 10)}.${date.slice(5, 7)}`;
+}
+
+const normalizePreset = value => String(value || '').normalize('NFKC').toLocaleLowerCase('ru').replaceAll('ё', 'е').trim();
+
+export function matchingEventPresets(query = '') {
+  const needle = normalizePreset(query);
+  if (!needle) return [...EVENT_PRESETS];
+  if (EVENT_PRESETS.some(preset => normalizePreset(preset) === needle)) return [];
+  return EVENT_PRESETS.filter(preset => normalizePreset(preset).includes(needle));
+}
+
 export function addEvent(state, { date, title = '', solo = false }) {
   state.events ??= [];
   const item = {

@@ -1,4 +1,4 @@
-const CACHE = 'raportichka-v16';
+const CACHE = 'raportichka-v17';
 const ASSETS = [
   './',
   './index.html',

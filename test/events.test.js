@@ -4,6 +4,8 @@ import { initialState, validateState } from '../src/model.js';
 import {
   EVENT_PRESETS,
   defaultEventDate,
+  shortEventDate,
+  matchingEventPresets,
   addEvent,
   updateEvent,
   removeEvent,
@@ -15,6 +17,15 @@ test('defaultEventDate returns today for the current month and the 1st day for o
   assert.equal(defaultEventDate('2026-12', '2026-12-06'), '2026-12-06');
   assert.equal(defaultEventDate('2026-11', '2026-12-06'), '2026-11-01');
   assert.equal(defaultEventDate('2027-01', '2026-12-06'), '2027-01-01');
+});
+
+test('shortEventDate formats compact DD.MM and matchingEventPresets filters suggestions', () => {
+  assert.equal(shortEventDate('2026-11-02'), '02.11');
+  assert.equal(shortEventDate('2026-12-06'), '06.12');
+  assert.equal(matchingEventPresets('').length, EVENT_PRESETS.length);
+  assert.deepEqual(matchingEventPresets('волонтер'), ['Волонтёрство']);
+  assert.deepEqual(matchingEventPresets('Классный час'), []);
+  assert.deepEqual(matchingEventPresets('Несуществующее событие'), []);
 });
 
 test('events can be added, updated, filtered by month and scope, counted and removed', () => {
