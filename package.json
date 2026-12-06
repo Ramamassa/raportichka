@@ -1,0 +1,18 @@
+{
+  "name": "raportichka",
+  "version": "1.0.0",
+  "description": "Автономный электронный журнал посещаемости и ведомость пропусков для старосты (PWA)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node --test",
+    "start": "node scripts/serve.mjs"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "exceljs": "4.4.0"
+  }
+}
