@@ -9,7 +9,8 @@ import {
   removeEvent,
   monthEvents,
   monthEventStats,
-  formatEventsText
+  formatEventsText,
+  finalizeUntitledEvents
 } from './events.js';
 import { THEMES, normalizeTheme, getThemeMeta } from './themes.js';
 import { matchesStudent, studentId } from './roster.js';
@@ -90,7 +91,7 @@ function syncFabMeta() {
   fab.title = label;
 }
 
-function renderThemePopover() {
+function renderThemePopover(activeId = state.theme) {
   const popover = $('#theme-popover');
   if (!popover) return;
   popover.innerHTML = THEMES.map(theme => `
@@ -99,7 +100,7 @@ function renderThemePopover() {
       class="theme-dot"
       role="menuitemradio"
       data-pick-theme="${theme.id}"
-      aria-checked="${state.theme === theme.id}"
+      aria-checked="${activeId === theme.id}"
       aria-label="${theme.name}"
       title="${theme.name}"
       style="background:${theme.swatch}"
@@ -111,6 +112,7 @@ function setThemeMenu(open) {
   themeMenuOpen = open;
   const popover = $('#theme-popover');
   const toggle = $('#theme-toggle');
+  if (open) renderThemePopover(state.theme);
   if (popover) popover.hidden = !open;
   if (toggle) toggle.setAttribute('aria-expanded', String(open));
 }
@@ -120,7 +122,7 @@ function applyThemeDom(themeId) {
   document.documentElement.dataset.theme = meta.id;
   const metaTag = document.querySelector('meta[name="theme-color"]');
   if (metaTag) metaTag.setAttribute('content', meta.metaColor);
-  renderThemePopover();
+  renderThemePopover(meta.id);
 }
 
 function setTheme(themeId) {
@@ -130,11 +132,20 @@ function setTheme(themeId) {
     applyThemeDom(state.theme);
     return;
   }
+  renderThemePopover(state.theme);
   if (!settingsOpen) navigation.sync(activeScreen, false);
   if (settingsOpen) renderGroup();
 }
 
+function commitUntitledEventsIfLeavingEvents() {
+  if ((state.events || []).some(ev => !String(ev.title || '').trim())) {
+    mutate(next => { finalizeUntitledEvents(next, 'Классный час'); });
+  }
+}
+
 function navigate(screen) {
+  const leavingEvents = !settingsOpen && activeScreen === 'events' && screen !== 'events';
+  if (leavingEvents) commitUntitledEventsIfLeavingEvents();
   activeScreen = screen;
   if (settingsOpen) {
     settingsOpen = false;
@@ -154,6 +165,9 @@ function navigate(screen) {
 }
 
 function setSettingsMode(open) {
+  if (open && !settingsOpen && activeScreen === 'events') {
+    commitUntitledEventsIfLeavingEvents();
+  }
   setThemeMenu(false);
   settingsOpen = open;
   $('.app').classList.toggle('is-settings', open);

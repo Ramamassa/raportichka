@@ -94,3 +94,15 @@ export function formatEventsText(state, month, scope = 'solo') {
     .map(ev => `${shortEventDate(ev.date)} — ${ev.title.trim() || 'Без названия'}`)
     .join('\n');
 }
+
+export function finalizeUntitledEvents(state, fallbackTitle = 'Классный час') {
+  if (!Array.isArray(state.events)) return false;
+  let changed = false;
+  for (const ev of state.events) {
+    if (!String(ev.title || '').trim()) {
+      ev.title = fallbackTitle;
+      changed = true;
+    }
+  }
+  return changed;
+}

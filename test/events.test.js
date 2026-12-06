@@ -12,7 +12,8 @@ import {
   removeEvent,
   monthEvents,
   monthEventStats,
-  formatEventsText
+  formatEventsText,
+  finalizeUntitledEvents
 } from '../src/events.js';
 
 test('defaultEventDate returns today for the current month and the 1st day for other months', () => {
@@ -100,4 +101,17 @@ test('all 7 themes validate cleanly and unknown theme falls back to dark', () =>
   const fallback = initialState();
   fallback.theme = 'unknown-theme';
   assert.equal(validateState(fallback).theme, 'dark');
+});
+
+test('finalizeUntitledEvents fills only empty titles with Классный час', () => {
+  const s = initialState();
+  const empty = addEvent(s, { date: '2026-12-06', title: '' });
+  const spaces = addEvent(s, { date: '2026-12-07', title: '   ' });
+  const filled = addEvent(s, { date: '2026-12-08', title: 'Старостат' });
+
+  assert.equal(finalizeUntitledEvents(s), true);
+  assert.equal(s.events.find(e => e.id === empty.id).title, 'Классный час');
+  assert.equal(s.events.find(e => e.id === spaces.id).title, 'Классный час');
+  assert.equal(s.events.find(e => e.id === filled.id).title, 'Старостат');
+  assert.equal(finalizeUntitledEvents(s), false);
 });

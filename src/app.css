@@ -315,10 +315,15 @@ button.brand:hover {
   color: var(--ink);
   box-shadow: 0 4px 14px #15110e30;
   opacity: 0;
-  transform: translate3d(0, 0, 0) scale(.65);
+  visibility: hidden;
+  transform: translate3d(0, 0, 0) scale(.72);
   pointer-events: none;
   will-change: transform, opacity;
-  transition: transform .28s cubic-bezier(.22, 1, .36, 1), opacity .22s ease, background .16s ease;
+  transition:
+    transform .28s cubic-bezier(.4, 0, .2, 1),
+    opacity .12s ease .16s,
+    visibility 0s linear .28s,
+    background .16s ease;
 }
 .back-top svg {
   width: 20px;
@@ -331,8 +336,14 @@ button.brand:hover {
 }
 .back-top.is-visible {
   opacity: 1;
+  visibility: visible;
   transform: translate3d(0, -54px, 0) scale(1);
   pointer-events: auto;
+  transition:
+    transform .3s cubic-bezier(.22, 1, .36, 1),
+    opacity .14s ease 0s,
+    visibility 0s linear 0s,
+    background .16s ease;
 }
 .back-top.is-visible:hover {
   background: var(--hover);
