@@ -707,6 +707,21 @@ document.addEventListener('input', event => {
   }
 });
 
+function applyEventPreset(el) {
+  const id = el.dataset.eventPreset;
+  const title = el.dataset.presetValue || '';
+  if (!id) return;
+  if (mutate(next => updateEvent(next, id, { title }))) {
+    const input = $(`[data-event-title="${id}"]`);
+    if (input) {
+      input.value = title;
+      input.blur();
+    }
+    hideEventSuggestions(id);
+    if (eventsTextOpen) renderEvents();
+  }
+}
+
 document.addEventListener('focusin', event => {
   if (event.target.dataset?.eventTitle) {
     syncEventSuggestions(event.target.dataset.eventTitle, event.target.value);
@@ -715,13 +730,21 @@ document.addEventListener('focusin', event => {
 
 document.addEventListener('focusout', event => {
   if (event.target.dataset?.eventTitle) {
-    hideEventSuggestions(event.target.dataset.eventTitle);
+    const id = event.target.dataset.eventTitle;
+    if (event.relatedTarget?.closest?.(`[data-event-suggestions="${id}"]`)) return;
+    setTimeout(() => {
+      const active = document.activeElement;
+      if (active?.dataset?.eventTitle === id || active?.closest?.(`[data-event-suggestions="${id}"]`)) return;
+      hideEventSuggestions(id);
+    }, 150);
   }
 });
 
 document.addEventListener('pointerdown', event => {
-  if (event.target.closest?.('[data-event-preset]')) {
+  const presetBtn = event.target.closest?.('[data-event-preset]');
+  if (presetBtn) {
     event.preventDefault();
+    applyEventPreset(presetBtn);
   }
 });
 
@@ -876,17 +899,7 @@ document.addEventListener('click', async event => {
     return;
   }
   if (el.dataset.eventPreset) {
-    const id = el.dataset.eventPreset;
-    const title = el.dataset.presetValue || '';
-    if (mutate(next => updateEvent(next, id, { title }))) {
-      const input = $(`[data-event-title="${id}"]`);
-      if (input) {
-        input.value = title;
-        input.blur();
-      }
-      hideEventSuggestions(id);
-      if (eventsTextOpen) renderEvents();
-    }
+    applyEventPreset(el);
     return;
   }
   if (el.dataset.eventRemove) {
