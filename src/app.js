@@ -1,4 +1,5 @@
 import { KEY, initialState, validateState, dateKey, daysInMonth, setAttendance, copyLesson, clearLesson, monthRows, reconcileStudents } from './model.js';
+import { EVENT_PRESETS, defaultEventDate, addEvent, updateEvent, removeEvent, monthEvents, monthEventStats } from './events.js';
 import { matchesStudent, studentId } from './roster.js';
 import { setupNavigation } from './navigation.js';
 import { setupAttendanceGesture } from './attendance-gesture.js';
@@ -9,6 +10,7 @@ let studentQuery = '';
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let state = initialState(), storageError = '', date = dateKey(), month = date.slice(0, 7), lesson = 1, draft = [];
+let activeScreen = 'today', notebookOpen = false, eventsMonth = date.slice(0, 7), eventsFilter = 'all', expandedPresetId = null;
 
 try {
   const saved = localStorage.getItem(KEY);
@@ -53,11 +55,31 @@ function confirmAction(title, text) {
 function syncNavigation(screen) { navigation.sync(screen); }
 
 function navigate(screen) {
+  activeScreen = screen;
   $('#' + screen).checked = true;
-  syncNavigation(screen);
-  $('#screen-name').textContent = ' / ' + ({ today: 'Отметки', sheet: 'Ведомость', group: 'Группа' }[screen]);
+  if (!notebookOpen) {
+    syncNavigation(screen);
+    $('#screen-name').textContent = ' / ' + ({ today: 'Отметки', sheet: 'Ведомость', group: 'Группа' }[screen]);
+  }
   if (screen === 'today') renderToday();
   if (screen === 'sheet') renderSheet();
+}
+
+function setNotebookMode(open) {
+  notebookOpen = open;
+  $('.app').classList.toggle('is-notebook', open);
+  $('#notebook-toggle').setAttribute('aria-pressed', String(open));
+  $('#events-panel').hidden = !open;
+  $('#add-event-fab').hidden = !open;
+  if (open) {
+    $('#screen-name').textContent = ' / Мероприятия';
+    renderEvents();
+  } else {
+    expandedPresetId = null;
+    navigate(activeScreen);
+    navigation.sync(activeScreen, false);
+  }
+  syncBackTop();
 }
 
 const prettyDate = value => new Date(value + 'T12:00:00').toLocaleDateString('ru', { day: 'numeric', month: 'long', weekday: 'short' });
@@ -302,6 +324,76 @@ function renderDraft() {
   $('#group-total').textContent = `${draft.length} человек`;
 }
 
+function renderEvents() {
+  const stats = monthEventStats(state, eventsMonth);
+  const items = monthEvents(state, eventsMonth, eventsFilter);
+  const emptyText = stats.total === 0
+    ? `За ${prettyMonth(eventsMonth)} мероприятий пока нет. Нажмите «+» в левом нижнем углу, чтобы добавить первую запись.`
+    : 'В выбранной категории за этот месяц записей нет.';
+
+  $('#events-panel').innerHTML = `
+    <div class="page-heading">
+      <div>
+        <h1>Мероприятия</h1>
+        <p class="subtitle">Группа ${esc(state.group)} · ${prettyMonth(eventsMonth)} · Участие группы и личное участие</p>
+      </div>
+      <div class="actions">
+        <button type="button" class="button quiet" id="exit-notebook">← К рапортичке</button>
+      </div>
+    </div>
+    <div class="workspace">
+      <div class="events-controls">
+        <div class="date-control">
+          <button type="button" class="button arrow" data-events-month="-1" aria-label="Предыдущий месяц">‹</button>
+          <input class="button date" type="month" id="events-month" aria-label="Месяц мероприятий" value="${eventsMonth}">
+          <button type="button" class="button arrow" data-events-month="1" aria-label="Следующий месяц">›</button>
+        </div>
+        <div class="events-filters" role="group" aria-label="Фильтр мероприятий">
+          <button type="button" class="events-filter" data-events-filter="all" aria-pressed="${eventsFilter === 'all'}">Все (${stats.total})</button>
+          <button type="button" class="events-filter" data-events-filter="group" aria-pressed="${eventsFilter === 'group'}">Группа (${stats.group})</button>
+          <button type="button" class="events-filter" data-events-filter="solo" aria-pressed="${eventsFilter === 'solo'}">Только я (${stats.solo})</button>
+        </div>
+      </div>
+      <div class="events-list" id="events-list">
+        ${items.length ? items.map(ev => {
+          const openPresets = expandedPresetId === ev.id;
+          return `
+            <article class="event-row ${ev.solo ? 'is-solo' : ''}" data-event-row="${ev.id}">
+              <div class="event-meta">
+                <span>${prettyDate(ev.date)}</span>
+                <span class="event-badge"><i class="dot"></i>${ev.solo ? 'Участвовал только я' : 'Участвовала группа'}</span>
+              </div>
+              <div class="event-main">
+                <input type="date" class="button event-date" data-event-date="${ev.id}" value="${ev.date}" aria-label="Дата мероприятия">
+                <div class="event-title-wrap">
+                  <input type="text" class="text-field event-title" data-event-title="${ev.id}" value="${esc(ev.title)}" maxlength="200" placeholder="Название мероприятия…" aria-label="Название мероприятия">
+                  <button type="button" class="button quiet event-presets-btn" data-event-presets-toggle="${ev.id}" aria-expanded="${openPresets}">Шаблоны</button>
+                </div>
+                <div class="event-solo">
+                  <input type="checkbox" id="solo-${ev.id}" data-event-solo="${ev.id}" ${ev.solo ? 'checked' : ''}>
+                  <label for="solo-${ev.id}">
+                    <span class="event-solo-box" aria-hidden="true">✓</span>
+                    <span>Только я</span>
+                  </label>
+                </div>
+                <button type="button" class="group-remove" data-event-remove="${ev.id}" aria-label="Удалить мероприятие">×</button>
+              </div>
+              ${openPresets ? `
+                <div class="event-presets" aria-label="Готовые варианты мероприятий">
+                  ${EVENT_PRESETS.map(preset => `
+                    <button type="button" class="event-preset-chip" data-event-preset="${ev.id}" data-preset-value="${esc(preset)}">${esc(preset)}</button>
+                  `).join('')}
+                </div>
+              ` : ''}
+            </article>
+          `;
+        }).join('') : `<div class="empty">${emptyText}</div>`}
+      </div>
+    </div>
+    <p class="bottom-note">Записи мероприятий сохраняются на этом устройстве вместе с рапортичкой и включаются в резервную копию.</p>
+  `;
+}
+
 function download(blob, name) {
   const url = URL.createObjectURL(blob), a = document.createElement('a');
   a.href = url;
@@ -355,6 +447,10 @@ async function saveGroup() {
 document.addEventListener('input', event => {
   if (event.target.matches('[data-draft]')) draft[Number(event.target.dataset.draft)].name = event.target.value;
   if (event.target.id === 'student-search') { studentQuery = event.target.value; filterRoster(); }
+  if (event.target.dataset.eventTitle) {
+    const id = event.target.dataset.eventTitle;
+    mutate(next => updateEvent(next, id, { title: event.target.value }));
+  }
 });
 
 async function handleChange(event) {
@@ -363,17 +459,34 @@ async function handleChange(event) {
   if (el.id === 'light') {
     const theme = el.checked ? 'light' : 'dark';
     if (!mutate(next => next.theme = theme)) el.checked = state.theme === 'light';
-    navigation.sync(document.querySelector('input[name="screen"]:checked').id, false);
+    if (!notebookOpen) navigation.sync(document.querySelector('input[name="screen"]:checked').id, false);
     return;
   }
   if (el.id === 'mark-date' && el.value) { date = el.value; renderToday(); }
   if (el.id === 'sheet-month' && el.value) { month = el.value; renderSheet(); }
+  if (el.id === 'events-month' && el.value) { eventsMonth = el.value; expandedPresetId = null; renderEvents(); }
   if (el.name === 'lesson') { lesson = Number(el.value); renderToday(); }
   if (el.dataset.student) {
     const id = el.dataset.student;
     const wasMarked = state.marks[date]?.[lesson]?.includes(id) || state.late?.[date]?.[lesson]?.includes(id);
     if (mutate(next => setAttendance(next, date, lesson, id, wasMarked ? 'present' : 'absent'))) renderToday();
     else el.checked = !!state.marks[date]?.[lesson]?.includes(id);
+  }
+  if (el.dataset.eventDate && el.value) {
+    const id = el.dataset.eventDate;
+    const nextMonth = el.value.slice(0, 7);
+    if (mutate(next => updateEvent(next, id, { date: el.value }))) {
+      if (nextMonth !== eventsMonth) {
+        eventsMonth = nextMonth;
+        notify(`Дата изменена. Открыт ${prettyMonth(eventsMonth)}.`);
+      }
+      renderEvents();
+    }
+  }
+  if (el.dataset.eventSolo) {
+    const id = el.dataset.eventSolo;
+    if (mutate(next => updateEvent(next, id, { solo: el.checked }))) renderEvents();
+    else el.checked = !el.checked;
   }
   if (el.id === 'restore-file' && el.files[0]) {
     try {
@@ -422,6 +535,62 @@ document.addEventListener('click', async event => {
   const el = event.target.closest('button');
   if (!el) return;
   if (el.id === 'back-top') { window.scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' }); return; }
+  if (el.id === 'notebook-toggle') { setNotebookMode(!notebookOpen); return; }
+  if (el.id === 'exit-notebook') { setNotebookMode(false); return; }
+  if (el.id === 'add-event-fab') {
+    let created = null;
+    if (mutate(next => { created = addEvent(next, { date: defaultEventDate(eventsMonth) }); })) {
+      if (eventsFilter === 'solo') eventsFilter = 'all';
+      expandedPresetId = created.id;
+      renderEvents();
+      const input = $(`[data-event-title="${created.id}"]`);
+      if (input) {
+        input.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth', block: 'center' });
+        input.focus();
+      }
+    }
+    return;
+  }
+  if (el.dataset.eventsMonth) {
+    const d = new Date(eventsMonth + '-01T12:00:00');
+    d.setMonth(d.getMonth() + Number(el.dataset.eventsMonth));
+    eventsMonth = dateKey(d).slice(0, 7);
+    expandedPresetId = null;
+    renderEvents();
+    return;
+  }
+  if (el.dataset.eventsFilter) {
+    eventsFilter = el.dataset.eventsFilter;
+    renderEvents();
+    return;
+  }
+  if (el.dataset.eventPresetsToggle) {
+    const id = el.dataset.eventPresetsToggle;
+    expandedPresetId = expandedPresetId === id ? null : id;
+    renderEvents();
+    return;
+  }
+  if (el.dataset.eventPreset) {
+    const id = el.dataset.eventPreset;
+    const title = el.dataset.presetValue || '';
+    if (mutate(next => updateEvent(next, id, { title }))) {
+      expandedPresetId = null;
+      renderEvents();
+    }
+    return;
+  }
+  if (el.dataset.eventRemove) {
+    const id = el.dataset.eventRemove;
+    const current = (state.events || []).find(ev => ev.id === id);
+    if (!current) return;
+    if (current.title.trim() && !await confirmAction('Удалить мероприятие?', `Запись «${current.title.trim()}» за ${prettyDate(current.date)} будет удалена.`)) return;
+    if (mutate(next => removeEvent(next, id))) {
+      if (expandedPresetId === id) expandedPresetId = null;
+      renderEvents();
+      notify('Запись мероприятия удалена.');
+    }
+    return;
+  }
   if (el.id === 'reset-search') { const input = $('#student-search'); input.blur(); studentQuery = ''; input.value = ''; filterRoster(); return; }
   if (el.dataset.screen) { navigate(el.dataset.screen); return; }
   if (el.dataset.day) { const d = new Date(date + 'T12:00:00'); d.setDate(d.getDate() + Number(el.dataset.day)); date = dateKey(d); renderToday(); }
@@ -462,6 +631,7 @@ function renderAll() {
   renderToday();
   renderSheet();
   renderGroup();
+  if (notebookOpen) renderEvents();
 }
 
 function syncBackTop() {

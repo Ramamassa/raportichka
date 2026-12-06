@@ -9,6 +9,7 @@ const files = [
   'app.css',
   'app.js',
   'attendance-gesture.js',
+  'events.js',
   'model.js',
   'roster.js',
   'navigation.js',

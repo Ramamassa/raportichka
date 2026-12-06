@@ -30,3 +30,280 @@
 .student.is-late .attendance .dot{background:var(--accent)}
 .student.is-late .attendance .yes,.student.is-late .attendance .no{display:none}
 .student.is-late .attendance .late-status{display:inline}
+
+/* Events notebook mode */
+.notebook-toggle {
+  width: 44px;
+  min-width: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+.notebook-toggle[aria-pressed="true"] {
+  background: var(--primary);
+  border-color: var(--primary-edge);
+  color: var(--primary-ink);
+  box-shadow: inset 0 1px 0 #ffffff21, 0 2px 0 var(--shadow);
+}
+.app.is-notebook #today-panel,
+.app.is-notebook #sheet-panel,
+.app.is-notebook #group-panel,
+.app.is-notebook > .nav {
+  display: none !important;
+}
+.app.is-notebook #events-panel {
+  display: block !important;
+}
+
+.event-fab {
+  position: fixed;
+  z-index: 22;
+  left: max(18px, calc((100vw - 1184px) / 2 + 32px));
+  bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  width: 56px;
+  height: 56px;
+  min-height: 56px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid var(--primary-edge);
+  background: var(--primary);
+  color: var(--primary-ink);
+  display: grid;
+  place-items: center;
+  box-shadow: inset 0 1px 0 #ffffff2b, 0 8px 24px #15110e66;
+  cursor: pointer;
+  animation: appear .18s ease-out;
+  transition: transform .16s ease-out, filter .16s ease-out;
+}
+.event-fab svg {
+  width: 26px;
+  height: 26px;
+  stroke-width: 2.2;
+}
+.event-fab:hover {
+  filter: brightness(1.08);
+  transform: translateY(-2px);
+}
+.event-fab:active {
+  transform: scale(.93);
+}
+
+.events-controls {
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.events-filters {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.events-filter {
+  min-height: 38px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.events-filter:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.events-filter[aria-pressed="true"] {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.events-list {
+  padding: 18px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.event-row {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  transition: border-color .15s, background .15s;
+}
+.event-row.is-solo {
+  border-color: var(--accent);
+}
+.event-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.event-date {
+  width: 156px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.event-title-wrap {
+  flex: 1 1 240px;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.event-title {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px;
+  font-size: 14px;
+}
+.event-presets-btn {
+  flex-shrink: 0;
+  padding: 8px 11px;
+  font-size: 12px;
+}
+.event-presets-btn[aria-expanded="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.event-solo {
+  position: relative;
+  flex-shrink: 0;
+}
+.event-solo input {
+  position: absolute;
+  opacity: 0;
+  width: 1px;
+  height: 1px;
+}
+.event-solo label {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  user-select: none;
+  transition: border-color .15s, background .15s, color .15s;
+}
+.event-solo label:hover {
+  border-color: var(--muted);
+  color: var(--ink);
+}
+.event-solo-box {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: transparent;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  line-height: 1;
+  transition: background .15s, border-color .15s, color .15s;
+}
+.event-solo input:checked + label {
+  border-color: var(--accent);
+  background: var(--hover);
+  color: var(--accent);
+}
+.event-solo input:checked + label .event-solo-box {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--primary-ink);
+}
+.event-solo input:focus-visible + label {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.event-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.event-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--green);
+}
+.event-badge .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.event-row.is-solo .event-badge {
+  color: var(--accent);
+}
+.event-row.is-solo .event-badge .dot {
+  background: var(--accent);
+}
+
+.event-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.event-preset-chip {
+  min-height: 34px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 12px;
+  cursor: pointer;
+  transition: background .12s, border-color .12s, color .12s;
+}
+.event-preset-chip:hover {
+  background: var(--hover);
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+@media (max-width: 760px) {
+  .header-right { gap: 8px; }
+  .events-controls { padding: 14px 16px; }
+  .events-list { padding: 14px 14px 20px; }
+  .event-row { padding: 12px; }
+  .event-date { flex: 1 1 140px; width: auto; }
+  .event-title-wrap { flex-basis: 100%; order: 3; }
+  .event-fab { left: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .event-fab { animation: none; transition: none; }
+}
+@media print {
+  .event-fab,
+  .notebook-toggle,
+  #events-panel { display: none !important; }
+}
